@@ -46,7 +46,7 @@ public enum Highlighter {
             guard style == .keyword else { return range.isEmpty ? () : spans.append((range, style)) }
             let word = String(decoding: bytes[range], as: UTF8.self), first = bytes[range.lowerBound]
             if keywords.contains(word) { spans.append((range, .keyword)) }
-            else if first >= 65, first <= 90, range.count > 1, bytes[range].contains(where: { $0 >= 97 && $0 <= 122 }) { spans.append((range, .type)) }
+            else if first >= 65, first <= 90, word.count > 1, word.contains(where: \.isLowercase) { spans.append((range, .type)) }
         }
         return spans
     }

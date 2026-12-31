@@ -6,8 +6,8 @@ something gets an entry here first.
 ## An answer is laid out once per picture, and only where it changes
 
 31 December 2026. Whatever arrives between two pictures of the screen is shown together. Finished blocks, and finished
-pieces of code of eight lines each, are never read, coloured or laid out again. Parts of an answer that aren't on the screen
-aren't built.
+pieces of code of eight lines each, are never read, coloured or laid out again. A table that still grows is read again as a
+whole, 0.2 ms for up to 200 rows. Parts of an answer that aren't on the screen aren't built.
 
 Before that, each piece from the network laid out the whole code block again, and the app fell behind the model. Measured
 in the simulator on a busy Mac, the old and the new version right after each other:

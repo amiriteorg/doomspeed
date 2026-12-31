@@ -37,8 +37,9 @@ public struct MarkdownStream: Sendable, Equatable {
     public mutating func append(_ text: String) {
         guard !text.isEmpty else { return }
         source += text
-        // Some lines end with two characters. The first one says nothing.
-        tail += text.utf8.contains(13) ? String(text.unicodeScalars.filter { $0 != "\r" }) : text
+        tail += text
+        // Some lines end with two characters. Together they are one end.
+        if tail.utf8.contains(13) { tail = tail.replacing("\r\n", with: "\n") }
         var rest = tail[...]
         while fence == nil ? settleWords(&rest) : settleCode(&rest) {}
         if rest.startIndex > tail.startIndex { tail = String(rest) }
@@ -102,10 +103,8 @@ public struct MarkdownStream: Sendable, Equatable {
         func content(of line: Substring) -> Substring { line.dropFirst(line.prefix(indent).prefix { $0 == " " || $0 == "\t" }.count) }
 
         func code(with last: Substring) -> CodeText {
-            var code = code
             let line = content(of: last)
-            if !line.isEmpty, !isClosed(by: last) { code.add(line) }
-            return code
+            return line.isEmpty || isClosed(by: last) ? code : code.with(line)
         }
     }
 }
@@ -165,7 +164,7 @@ enum MarkdownParser {
                 flush()
                 var quote: [Substring] = []
                 while index < lines.count {
-                    let next = lines[index].drop { $0 == " " }
+                    let next = lines[index].drop { $0 == " " || $0 == "\t" }
                     guard next.hasPrefix(">") else { break }
                     quote.append(next.dropFirst().first == " " ? next.dropFirst(2) : next.dropFirst())
                     index += 1
@@ -238,10 +237,7 @@ enum MarkdownParser {
     private static func cells(_ line: Substring) -> [String] {
         var cells: [String] = [], cell: [UInt8] = []
         var isEscaped = false
-        func trimmed(_ bytes: some BidirectionalCollection<UInt8>) -> String {
-            let isSpace = { (byte: UInt8) in byte == 32 || byte == 9 }
-            return String(decoding: bytes.drop(while: isSpace).reversed().drop(while: isSpace).reversed(), as: UTF8.self)
-        }
+        func trimmed(_ bytes: [UInt8]) -> String { String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces) }
         for byte in line.utf8.drop(while: { $0 != 124 }).dropFirst() {
             if isEscaped {
                 if byte != 124 { cell.append(92) }

@@ -79,7 +79,9 @@ BUGS = [
     ("text: a list below a table's header isn't read as one", "packages/DoomCore/Sources/DoomCore/Markdown/Markdown.swift",
      "item(trimmed) != nil && !isDivider(line)", "item(trimmed) != nil", SWIFT),
     ("text: a comment ends with its piece of the code", "packages/DoomCore/Sources/DoomCore/Markdown/CodeText.swift",
-     "within: Highlighter.end(of: last.text, language: language, within: last.within)", "within: nil", SWIFT),
+     "text: String(line), within: end)", "text: String(line), within: nil)", SWIFT),
+    ("text: a quote behind a tab is read forever", "packages/DoomCore/Sources/DoomCore/Markdown/Markdown.swift",
+     """let next = lines[index].drop { $0 == " " || $0 == "\\t" }""", """let next = lines[index].drop { $0 == " " }""", SWIFT),
     ("rules: a key in the repository", "README.md", "\n# doomspeed\n", "\n# sk-ant-" + "a1B2c3D4" * 5 + "\n# ", RULES),
 ]
 

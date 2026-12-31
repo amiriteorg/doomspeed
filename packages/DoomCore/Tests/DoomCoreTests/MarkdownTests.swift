@@ -50,7 +50,7 @@ import Testing
     /// What is on the screen in the middle of an answer is what the text so far says, no matter how it arrived.
     @Test(arguments: [
         "- one\n  # not a title\n# Title\n- two\n  goes on\n\n  and on\n3. three\n", "| a | b |\n- | -\n| 1 | 2 |\n- item\n", "text\n- - -\n1. a\n12) b\n",
-        "```\n\n\n``\n````\n~~~ x y\n  ```\n~~~\nafter", "- item\n  ```js\n  a\n    b\n c\n  ```\n- next\n", "> # a\n> - b\n- c\n> d", "#\n# \n#a\n####### b\n", "```a`b\nx\n",
+        "```\n\n\n``\n````\n~~~ x y\n  ```\n~~~\nafter", "- item\n  ```js\n  a\n    b\n c\n  ```\n- next\n", "> # a\n> - b\n- c\n> d", "#\n# \n#a\n####### b\n", "```a`b\nx\n", "a\r\n\r\n- b\r\n```\r\nc\rd\r\n```\r\n",
     ]) func everyMoment(_ text: String) {
         var stream = MarkdownStream(), sofar = ""
         for character in text + sample {
@@ -67,7 +67,12 @@ import Testing
         #expect(MarkdownStream("|a \\| ü|\t \\\\ | \\x\n|-|-|\n| 1 |  | 3 |\n|\n").blocks.map(\.content) == [.table(header: ["a | ü", "\\\\", "\\x"], rows: [["1", "", "3"], ["", "", ""]])])
         #expect(MarkdownStream("- x\n  ```js\n  a\n    b\n c\n  ```").blocks.map(\.content) == [.item(marker: "•", depth: 0, "x"), .code("a\n  b\nc", "js")])
         #expect(MarkdownStream("```\n\n\n").blocks.map(\.content) == [.code("\n", "")])
-        #expect(MarkdownStream("one\r\n\r\n```\r\ntwo\r\n```\r\n").blocks.map(\.content) == [.paragraph("one"), .code("two", "")])
+        #expect(MarkdownStream("one\r\n\r\n```\r\ntwo\rthree\r\n```\r\n").blocks.map(\.content) == [.paragraph("one"), .code("two\rthree", "")])
+        #expect(MarkdownStream("|\u{3000}名\u{3000}|\n|-|-|\n").blocks.map(\.content) == [.table(header: ["名"], rows: [])])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func quotesBehindATab() async {
+        #expect(await Task.detached { MarkdownStream("one\n\t> two\n \t > three").blocks.map(\.content) }.value == [.paragraph("one"), .quote("two\nthree")])
     }
 
     /// Finished pieces of long code stay as they are, and together they look like the whole.
@@ -104,6 +109,7 @@ import Testing
         let spans = Highlighter.spans(in: code, language: "swift").map { (String(decoding: Array(code.utf8)[$0.range], as: UTF8.self), $0.style) }
         #expect(spans.map(\.0) == ["let", "\"a // b\"", "// note", "42"])
         #expect(Highlighter.spans(in: code, language: "text").isEmpty)
+        #expect(Highlighter.spans(in: "Aβ AB", language: "js").map(\.style) == [.type])
         #expect(Highlighter.spans(in: "'unclosed \\", language: "js").count == 1)
     }
 }
