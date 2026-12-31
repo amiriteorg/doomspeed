@@ -1,0 +1,74 @@
+# Decisions
+
+What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
+something gets an entry here first.
+
+## A phone sends the access along with each prompt
+
+31 December 2026. The access is a part of the prompt's request, not only a setting of the thread.
+
+A blind review found that a thread is opened while somebody types, and that an access which was lowered after that never
+arrived. The agent then ran with more than the phone showed. Opening a thread that exists now changes nothing, and a prompt
+says what holds for it.
+
+## The coordinator writes down what it promises
+
+31 December 2026. A command for a worker is on the disk before the phone hears that it worked, next to the journal entry
+that says why. After a restart, commands without an entry are left out.
+
+Before that, commands were only in memory. A stop, an answer or a lowered access was lost if the coordinator restarted
+while the worker was away.
+
+## Agents run on a computer of their own
+
+31 December 2026. The coordinator is an app on hostile. Workers aren't.
+
+An agent runs whatever it wants as the worker's user, and hostile doesn't run code like that next to its apps. A worker
+gets a computer or a virtual machine with nothing else on it. This changes when hostile has sandboxes with a disk that
+stays.
+
+## HTTP streaming, not WebSocket
+
+31 December 2026. Server-sent events for what comes in, requests for what goes out.
+
+It works through every proxy, starts again after the last number by itself, and needs no library on either side. The
+coordinator says something every 15 seconds, so a dead line is noticed.
+
+## Go for the server, with nothing but its standard library
+
+31 December 2026. The docket proposed Rust.
+
+The server moves lines between sockets, files and processes. Go does that without a dependency and builds in seconds, for
+every system. From a prompt to the agent's first word, `TestLatency` measured 33 ms at the median on a very busy Mac (load
+190), and 51 to 103 ms at the 95th percentile. The target is 50 ms and still has to be measured on a quiet server. Rust
+comes back if Go turns out to be what is slow.
+
+## Files, not a database, on the server. SQLite in the app
+
+31 December 2026. A thread on the server is one file that only grows, which is what is needed: append, and read from a
+number on. The phone needs search and thousands of threads, and SQLite is there already. Both are used directly, without a
+library.
+
+## The app is Swift, for iPhone first
+
+31 December 2026. SwiftUI on iOS 26, with no web view and no library. iPad and Mac follow. `DoomCore` has no views and is
+tested on a Mac, where a run takes seconds.
+
+## Models directly, agents through a host
+
+31 December 2026. A phone has everything it needs to ask a model, and a server in between would only add a place where a
+key can leak. An agent needs a computer that stays on.
+
+## A model that refuses isn't replaced
+
+31 December 2026. Some providers offer to answer with another model when the chosen one declines. doomspeed doesn't use
+that: people see who answers, and choose somebody else themselves.
+
+## Instant answers stay on the phone
+
+31 December 2026. A sum that was worked out while typing is never sent anywhere, also not to the agent of the same thread.
+Whoever wants it asked holds the send button and chooses who answers.
+
+## Pairing with the camera app
+
+31 December 2026. The code opens a link that starts the app. So the app needs no camera and no permission for one.
