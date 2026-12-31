@@ -76,7 +76,7 @@ import Testing
         }
         app = try launch()
         let thread = app.current!
-        #expect(thread.turns.count == 24 && thread.hasEarlier && thread.turns[0].turn.prompt == "number 6")
+        #expect(thread.turns.count == 12 && thread.hasEarlier && thread.turns[0].turn.prompt == "number 18")
         thread.draft = "last"
         thread.submit()
         try await until("answered") { !thread.isRunning }
@@ -85,6 +85,21 @@ import Testing
         app = try launch()
         app.current.loadEarlier()
         #expect(app.current.turns.map(\.turn.prompt) == (0..<30).map { "number \($0)" } + ["last"])
+    }
+
+    /// Words can come faster than the screen shows pictures. They are shown together then, and none is missing.
+    @Test func aFastAnswerIsShownOncePerPicture() async throws {
+        let (_, echo) = try await provider(pause: .milliseconds(1))
+        let app = try launch()
+        try await app.connections.add(echo, key: "k")
+        app.choose(.model(provider: echo.id, model: "echo"))
+        let words = (0..<300).map(String.init).joined(separator: " "), start = ContinuousClock.now
+        app.current.draft = words
+        app.current.submit()
+        try await until("answered") { !app.current.isRunning }
+        let pictures = Double(app.measurements.summaries.first { $0.kind == .apply }?.count ?? 0)
+        #expect(pictures > 0 && pictures <= (ContinuousClock.now - start) / .seconds(1) * 60 + 1)
+        #expect(app.current.turns[0].turn.answer == words + " ")
     }
 
     @Test func stoppingKeepsWhatArrived() async throws {
@@ -393,7 +408,7 @@ import Testing
         app = try launch()
         app.select(info.id)
         let thread = app.current!
-        #expect(thread.turns.count == 24 && thread.hasEarlier)
+        #expect(thread.turns.count == 12 && thread.hasEarlier)
         for entry in [#""kind":"prompt","run":"new-0001","text":"last""#, #""kind":"running","run":"new-0001""#, #""kind":"text","text":"One ""#] { host.add(entry) }
         try await until("an answer has begun") { thread.turns.last!.turn.answer == "One " }
         thread.loadEarlier()

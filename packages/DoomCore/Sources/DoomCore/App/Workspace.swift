@@ -50,7 +50,7 @@ public final class Workspace {
 
     private func model(for info: ThreadInfo) -> ThreadModel {
         if let known = open[info.id] { return known }
-        return measurements.measure(.open) { ThreadModel(workspace: self, info: info) }
+        return ThreadModel(workspace: self, info: info)
     }
 
     /// The route that was used last, if it is still there.

@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import DoomCore
 
-@Suite struct Following {
+/// An event that got lost would be waited for forever.
+@Suite(.timeLimit(.minutes(1))) struct Following {
     private func entry(_ seq: Int, _ text: String) -> String { #"{"seq":\#(seq),"at":\#(seq),"kind":"text","text":"\#(text)"}"# }
 
     /// Every connection breaks after a few entries. Nothing may be lost or come twice.
@@ -68,7 +69,7 @@ import Testing
 #if os(macOS)
 /// The app's side of the protocol against the real coordinator and worker, with an agent that plays a recording.
 /// `make swift` builds the server and says where it is.
-@Suite(.enabled(if: Server.program != nil), .serialized) struct WithTheRealServer {
+@Suite(.enabled(if: Server.program != nil), .serialized, .timeLimit(.minutes(2))) struct WithTheRealServer {
     @Test(.timeLimit(.minutes(2))) func fromPairingToAnAnswer() async throws {
         let server = try await Server.start()
         defer { server.stop() }

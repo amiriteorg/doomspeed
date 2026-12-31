@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The history on this phone.
 ///
@@ -112,14 +113,21 @@ public final class ThreadStore: @unchecked Sendable {
 
     /// The last turns before a position, in order. `position` is where the first of them is.
     public func turns(of thread: String, before position: Int = .max, limit: Int = .max) throws -> (turns: [Turn], position: Int) {
-        try read { database in
-            var turns: [Turn] = [], first = 0
+        let (bodies, first) = try read { database in
+            var bodies: [Data] = [], first = 0
             try database.run("SELECT body, position FROM turns WHERE thread = ?1 AND position < ?2 ORDER BY position DESC LIMIT ?3", [.text(thread), .int(Int64(position)), .int(Int64(limit))]) {
-                try turns.append(JSONDecoder().decode(Turn.self, from: $0.blob(0)))
+                bodies.append($0.blob(0))
                 first = Int($0.int(1))
             }
-            return (turns.reversed(), first)
+            return (bodies, first)
         }
+        // Somebody waits for this with a finger on the thread, and a turn of an agent can be long. Every core takes some.
+        let turns = Mutex<[Int: Result<Turn, any Error>]>([:])
+        DispatchQueue.concurrentPerform(iterations: bodies.count) { index in
+            let turn = Result { try JSONDecoder().decode(Turn.self, from: bodies[index]) }
+            turns.withLock { $0[index] = turn }
+        }
+        return try turns.withLock { turns in (try bodies.indices.reversed().map { try turns[$0]!.get() }, first) }
     }
 
     public func thread(_ id: String) throws -> ThreadInfo? {

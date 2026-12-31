@@ -90,7 +90,7 @@ public final class ThreadModel: Identifiable {
     /// Opens what is stored. The last turns are enough for the first screen.
     init(workspace: Workspace, info: ThreadInfo) {
         self.workspace = workspace
-        let stored = (try? workspace.store.turns(of: info.id, limit: 24)) ?? (turns: [], position: 0)
+        let stored = (try? workspace.store.turns(of: info.id, limit: 12)) ?? (turns: [], position: 0)
         thread = Conversation(info: info, turns: stored.turns)
         offset = stored.position
         id = info.id
@@ -210,6 +210,10 @@ public final class ThreadModel: Identifiable {
 
     // MARK: Sending
 
+    /// The screen shows sixty pictures in a second. Laying out more than that is work that nobody sees, so what comes in
+    /// between is shown together. The first word doesn't wait.
+    private static func nextFrame() async throws { try await Task.sleep(for: .seconds(1) / 60) }
+
     private func send(_ text: String, as run: String) {
         guard let route else { return }
         // A model has no memory of its own and is told the whole thread each time.
@@ -238,7 +242,10 @@ public final class ThreadModel: Identifiable {
                 self?.change(run) { $0.status = .queued }
                 while true {
                     do {
-                        for try await events in connections.client.answer(messages, from: model, of: provider, key: key) { self?.take(events, for: run) }
+                        for try await events in connections.client.answer(messages, from: model, of: provider, key: key) {
+                            self?.take(events, for: run)
+                            try await Self.nextFrame()
+                        }
                         try Task.checkCancellation()
                         break
                     } catch let problem as Problem where problem.status == 401 && isFirst && provider == .chatGPT {
@@ -341,6 +348,7 @@ public final class ThreadModel: Identifiable {
                 for try await signals in host.follow(id, after: start) {
                     guard let self, !Task.isCancelled else { return }
                     take(signals)
+                    try await Self.nextFrame()
                 }
             } catch { end = error as? Problem }
             guard let self, !Task.isCancelled, let end else { return }

@@ -18,36 +18,30 @@ public final class ModelClient: Sendable {
         return models
     }
 
-    /// Asks once. A request that a provider may have charged for is never repeated. Ending the loop over the stream
-    /// cancels the request. Every element is what one piece from the network said.
-    public func answer(_ messages: [Message], from model: Model, of provider: Provider, key: String?) -> AsyncThrowingStream<[Event], any Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                let id = "\(provider.id) \(model.id)"
-                var request = ModelRequest(provider: provider, key: key, model: model, messages: messages)
-                request.showsReasoning = model.reasons != false && !quiet.withLock { $0.contains(id) }
-                do {
-                    do {
-                        try await stream(request, to: continuation)
-                    } catch let problem as Problem where problem.status == 400 && problem.code == "reasoning" && request.showsReasoning {
-                        // It was refused before the model saw it.
-                        quiet.withLock { _ = $0.insert(id) }
-                        request.showsReasoning = false
-                        try await stream(request, to: continuation)
-                    }
-                    continuation.finish()
-                } catch { continuation.finish(throwing: error) }
+    /// Asks once. A request that a provider may have charged for is never repeated. Ending the loop over the answer
+    /// cancels the request.
+    public func answer(_ messages: [Message], from model: Model, of provider: Provider, key: String?) -> Arrivals<Event> {
+        Arrivals { [self] arrivals in
+            let id = "\(provider.id) \(model.id)"
+            var request = ModelRequest(provider: provider, key: key, model: model, messages: messages)
+            request.showsReasoning = model.reasons != false && !quiet.withLock { $0.contains(id) }
+            do {
+                try await stream(request, to: arrivals)
+            } catch let problem as Problem where problem.status == 400 && problem.code == "reasoning" && request.showsReasoning {
+                // It was refused before the model saw it.
+                quiet.withLock { _ = $0.insert(id) }
+                request.showsReasoning = false
+                try await stream(request, to: arrivals)
             }
-            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
-    private func stream(_ request: ModelRequest, to continuation: AsyncThrowingStream<[Event], any Error>.Continuation) async throws {
+    private func stream(_ request: ModelRequest, to arrivals: Arrivals<Event>.Writer) async throws {
         var reader = AnswerReader(request.provider)
         try await http.stream(request.provider.answerRequest(request), from: request.provider.name, refused: request.provider.problem) { payloads in
             var events: [Event] = []
             // What came before an error is still an answer.
-            defer { if !events.isEmpty { continuation.yield(events) } }
+            defer { arrivals.add(events) }
             for payload in payloads { events += try reader.read(payload) }
         }
         guard reader.isComplete else { throw Problem("The connection to \(request.provider.name) ended before the answer did.", code: "lost") }

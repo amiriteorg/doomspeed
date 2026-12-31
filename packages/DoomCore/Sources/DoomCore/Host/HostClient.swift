@@ -105,42 +105,38 @@ public final class HostClient: Sendable {
     /// Follows a thread over as many connections as it takes, and goes on after the last entry each time.
     ///
     /// Throws only if trying again can't help: the phone was removed from the host, or the thread is gone. Ending the
-    /// loop over the stream ends the connection. Every element is what one piece from the network said.
-    public func follow(_ session: String, after start: UInt64) -> AsyncThrowingStream<[Signal], any Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                var last = start, wait = Self.shortest
-                while !Task.isCancelled {
-                    var wasLive = false
-                    do {
-                        try await stream(["v1", "sessions", session, "events"], query: ["after": String(last)], silence: 45) { payloads in
-                            let signals = try payloads.map(Self.read)
-                            for signal in signals {
-                                switch signal {
-                                case .entry(let entry): last = max(last, entry.seq)
-                                case .live: wasLive = true
-                                case .lost: break
-                                }
+    /// loop over the signals ends the connection.
+    public func follow(_ session: String, after start: UInt64) -> Arrivals<Signal> {
+        Arrivals { [self] arrivals in
+            var last = start, wait = Self.shortest
+            while true {
+                var wasLive = false
+                do {
+                    try await stream(["v1", "sessions", session, "events"], query: ["after": String(last)], silence: 45) { payloads in
+                        let signals = try payloads.map(Self.read)
+                        for signal in signals {
+                            switch signal {
+                            case .entry(let entry): last = max(last, entry.seq)
+                            case .live: wasLive = true
+                            case .lost: break
                             }
-                            continuation.yield(signals)
                         }
-                        // The host never ends the stream of a thread by itself.
-                        throw Problem("The connection to \(name) was lost.", code: "lost")
-                    } catch let problem as Problem {
-                        if let status = problem.status, [401, 403, 404, 410].contains(status) { return continuation.finish(throwing: problem) }
-                        continuation.yield([.lost(problem)])
-                    } catch is CancellationError {
-                        break
-                    } catch {
-                        continuation.yield([.lost(Problem("\(name) said something that this app doesn’t understand.", code: "unreadable"))])
+                        arrivals.add(signals)
                     }
-                    // A line that worked is tried again at once. One that doesn't is given more and more time.
-                    wait = wasLive ? Self.shortest : min(wait * 2, Self.longest)
-                    try? await Task.sleep(for: wait)
+                    // The host never ends the stream of a thread by itself.
+                    throw Problem("The connection to \(name) was lost.", code: "lost")
+                } catch let problem as Problem {
+                    if let status = problem.status, [401, 403, 404, 410].contains(status) { throw problem }
+                    arrivals.add([.lost(problem)])
+                } catch let end as CancellationError {
+                    throw end
+                } catch {
+                    arrivals.add([.lost(Problem("\(name) said something that this app doesn’t understand.", code: "unreadable"))])
                 }
-                continuation.finish(throwing: CancellationError())
+                // A line that worked is tried again at once. One that doesn't is given more and more time.
+                wait = wasLive ? Self.shortest : min(wait * 2, Self.longest)
+                try await Task.sleep(for: wait)
             }
-            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
