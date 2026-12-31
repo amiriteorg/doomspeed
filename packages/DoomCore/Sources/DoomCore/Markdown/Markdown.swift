@@ -37,9 +37,9 @@ public struct MarkdownStream: Sendable, Equatable {
     public mutating func append(_ text: String) {
         guard !text.isEmpty else { return }
         source += text
-        tail += text
-        // Some lines end with two characters. Together they are one end.
-        if tail.utf8.contains(13) { tail = tail.replacing("\r\n", with: "\n") }
+        // Some lines end with two characters. Together they are one end, also when they come one by one.
+        if text.utf8.first == 10, tail.utf8.last == 13 { tail.unicodeScalars.removeLast() }
+        tail += text.utf8.contains(13) ? text.replacing("\r\n", with: "\n") : text
         var rest = tail[...]
         while fence == nil ? settleWords(&rest) : settleCode(&rest) {}
         if rest.startIndex > tail.startIndex { tail = String(rest) }

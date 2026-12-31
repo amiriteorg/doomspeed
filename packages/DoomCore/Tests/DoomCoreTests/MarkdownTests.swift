@@ -51,11 +51,13 @@ import Testing
     @Test(arguments: [
         "- one\n  # not a title\n# Title\n- two\n  goes on\n\n  and on\n3. three\n", "| a | b |\n- | -\n| 1 | 2 |\n- item\n", "text\n- - -\n1. a\n12) b\n",
         "```\n\n\n``\n````\n~~~ x y\n  ```\n~~~\nafter", "- item\n  ```js\n  a\n    b\n c\n  ```\n- next\n", "> # a\n> - b\n- c\n> d", "#\n# \n#a\n####### b\n", "```a`b\nx\n", "a\r\n\r\n- b\r\n```\r\nc\rd\r\n```\r\n",
+        "x\r\r\n\r\r\n\r\ny\r\n- q\r\r\n- r\r\n```\r\nc\r\r\nd\r\n```\r",
     ]) func everyMoment(_ text: String) {
         var stream = MarkdownStream(), sofar = ""
-        for character in text + sample {
+        // The network can cut between the two halves of a line's end.
+        for character in (text + sample).unicodeScalars {
             stream.append(String(character))
-            sofar.append(character)
+            sofar.unicodeScalars.append(character)
             #expect(stream.blocks == MarkdownStream(sofar).blocks, "after \(sofar.debugDescription)")
             #expect(stream.last == stream.blocks.last)
         }
@@ -72,7 +74,13 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1))) func quotesBehindATab() async {
-        #expect(await Task.detached { MarkdownStream("one\n\t> two\n \t > three").blocks.map(\.content) }.value == [.paragraph("one"), .quote("two\nthree")])
+        // Reading forever can't be cancelled, only left alone.
+        let (contents, read) = AsyncStream<[MarkdownBlock.Content]>.makeStream()
+        Task.detached { read.yield(MarkdownStream("one\n\t> two\n \t > three").blocks.map(\.content)) }
+        for await content in contents {
+            #expect(content == [.paragraph("one"), .quote("two\nthree")])
+            break
+        }
     }
 
     /// Finished pieces of long code stay as they are, and together they look like the whole.
