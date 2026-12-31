@@ -1,6 +1,14 @@
 import DoomCore
 import SwiftUI
 
+/// A row of the thread. The list only looks at the innermost id, and leaves out a row whose id it has seen already. So an id
+/// names the turn as well, and not only the place in it.
+struct RowID: Hashable {
+    let turn: String
+    let part: Int
+    var block = 0
+}
+
 /// A question and its answer. An answer to the question being typed uses the same view, so it doesn't move when it is sent.
 struct EntryView: View {
     /// Nil while the question is still being typed.
@@ -40,22 +48,23 @@ private struct AnswerView: View {
     /// Tools that ran right after each other are one group.
     private struct Item: Identifiable {
         enum Content { case text(MarkdownStream), thought(String), tools([ToolCall]), notice(String), decision(title: String, subject: String, choice: String) }
-        let id: Int
+        let id: RowID
         var content: Content
     }
 
     private var items: [Item] {
         var items: [Item] = []
         for (index, part) in turn.parts.enumerated() {
+            let id = RowID(turn: turn.id, part: index)
             switch part {
-            case .text(let text): items.append(Item(id: index, content: .text(text)))
-            case .thought(let text): items.append(Item(id: index, content: .thought(text)))
-            case .notice(let text): items.append(Item(id: index, content: .notice(text)))
+            case .text(let text): items.append(Item(id: id, content: .text(text)))
+            case .thought(let text): items.append(Item(id: id, content: .thought(text)))
+            case .notice(let text): items.append(Item(id: id, content: .notice(text)))
             case .decision(let title, let subject, let choice, let role):
                 // What was approved once is in the line of the step itself.
-                if role != .allow { items.append(Item(id: index, content: .decision(title: title, subject: subject, choice: choice))) }
+                if role != .allow { items.append(Item(id: id, content: .decision(title: title, subject: subject, choice: choice))) }
             case .tool(let call):
-                if case .tools(let calls)? = items.last?.content { items[items.count - 1].content = .tools(calls + [call]) } else { items.append(Item(id: index, content: .tools([call]))) }
+                if case .tools(let calls)? = items.last?.content { items[items.count - 1].content = .tools(calls + [call]) } else { items.append(Item(id: id, content: .tools([call]))) }
             }
         }
         return items
@@ -67,7 +76,7 @@ private struct AnswerView: View {
         ForEach(items) { item in
             let isGrowing = isRunning && item.id == items.last?.id
             switch item.content {
-            case .text(let text): MarkdownView(stream: text, isGrowing: isGrowing, above: Self.gap)
+            case .text(let text): MarkdownView(id: item.id, stream: text, isGrowing: isGrowing, above: Self.gap)
             case .thought(let text): ThoughtView(text: text).padding(.top, Self.gap)
             case .tools(let calls): ToolGroup(calls: calls, isLast: isGrowing).padding(.top, Self.gap)
             case .notice(let text): Text(text).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled).padding(.top, Self.gap)

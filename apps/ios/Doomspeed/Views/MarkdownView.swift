@@ -5,6 +5,7 @@ import UIKit
 /// The rows of a text. A row is a passage of a few blocks: finished ones answer for all of their blocks at once, and those
 /// that aren't on the screen aren't built.
 struct MarkdownView: View {
+    let id: RowID
     let stream: MarkdownStream
     let isGrowing: Bool
     let above: CGFloat
@@ -13,8 +14,8 @@ struct MarkdownView: View {
 
     var body: some View {
         let blocks = stream.blocks
-        ForEach(Array(stride(from: 0, to: blocks.count, by: Self.passage)), id: \.self) { start in
-            let end = min(start + Self.passage, blocks.count)
+        ForEach(stride(from: 0, to: blocks.count, by: Self.passage).map { RowID(turn: id.turn, part: id.part, block: $0) }, id: \.self) { row in
+            let start = row.block, end = min(start + Self.passage, blocks.count)
             Passage(blocks: blocks[start..<end], above: start == 0 ? above : Self.gap(blocks[start - 1].content, blocks[start].content), isGrowing: isGrowing && end == blocks.count).equatable()
         }
     }
