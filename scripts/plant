@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Puts one bug at a time into a copy of the code. A check has to notice each of them.
+
+    scripts/plant            all bugs
+    scripts/plant journal    those whose name contains "journal"
+"""
+import pathlib, re, subprocess, sys, tempfile, time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+GO = ("services", "go build ./... && go vet ./...", "go test -count=1 ./internal/agent ./internal/coordinator ./internal/system ./internal/worker")
+RULES = ("services", "true", "go test -count=1 ./internal/rules")
+SWIFT = ("packages/DoomCore", "swift build --build-tests",
+         "go build -C ../../services -o ../build/doomspeed ./cmd/doomspeed && DOOMSPEED_SERVER=$PWD/../../build/doomspeed swift test")
+
+# name, file, what is there, what to put there, and how to check it
+BUGS = [
+    ("journal: an event that is sent twice is written twice", "services/internal/coordinator/coordinator.go",
+     "s.boot == b.Boot && e.N <= s.n", "s.boot == b.Boot && e.N < s.n && false", GO),
+    ("journal: what a failed write left is read later", "services/internal/coordinator/journal.go",
+     "f.Truncate(s.size + int64(buffer.Len()))", "f.Sync()", GO),
+    ("runs: the same run starts twice", "services/internal/coordinator/coordinator.go",
+     "	if s.runs[o.ID] {", "	if s.runs[o.ID] && s.meta.Run == o.ID {", GO),
+    ("runs: what a dead worker had is sent again", "services/internal/coordinator/worker.go",
+     "return o.Sent })", 'return o.Sent && o.Command.Do != "run" })', GO),
+    ("runs: what was promised is forgotten by a restart", "services/internal/coordinator/coordinator.go",
+     "w.outbox = c.promised(w.outbox)", "c.promised(w.outbox)\n		w.outbox = nil", GO),
+    ("runs: a command goes out although nothing was written down for it", "services/internal/coordinator/coordinator.go",
+     "if c.counts(o.Command, followed[kind]) {", "if c.counts(o.Command, followed[kind]) || kind != \"\" {", GO),
+    ("runs: a stop gets a lower number than its prompt when the clock goes back", "services/internal/coordinator/worker.go",
+     "		o.Command.ID = number.Add(1)\n", "", GO),
+    ("runs: numbers start below what the worker has seen", "services/internal/coordinator/worker.go",
+     "n < h.Seen; n = number.Load()", "n < h.Seen && h.Boot == \"\"; n = number.Load()", GO),
+    ("runs: a prompt waits with a later one's access", "services/internal/coordinator/coordinator.go",
+     "return followed || (command", "return (command", GO),
+    ("runs: half of a deleted thread comes back", "services/internal/coordinator/coordinator.go",
+     "		if m.Deleted {", '		if m.Deleted && m.ID == "" {', GO),
+    ("runs: commands overtake each other", "services/internal/coordinator/worker.go",
+     "	w.mu.Lock()\n	defer w.mu.Unlock()\n	c.ID = number.Add(1)\n", "	c.ID = number.Add(1)\n	w.mu.Lock()\n	defer w.mu.Unlock()\n", GO),
+    ("runs: an end that isn't delivered yet counts as lost", "services/internal/worker/worker.go",
+     "maps.Copy(busy, w.out.sessions())", "maps.Copy(busy, map[string]bool{})", GO),
+    ("runs: the end gets lost when an agent dies", "services/internal/worker/session.go",
+     'e = wire.Event{Kind: wire.Failed, Text: reason}', 'e = wire.Event{Kind: wire.Notice, Text: reason}', GO),
+    ("access: the owner key works as a phone's token", "services/internal/coordinator/http.go",
+     "!ok {\n				fail(w, errNotPaired)", "!ok && !same(bearer(r), c.config.OwnerKey) {\n				fail(w, errNotPaired)", GO),
+    ("access: a removed phone goes on listening", "services/internal/coordinator/http.go",
+     "	if !s.may() {", "	if !s.may() && s.w == nil {", GO),
+    ("access: a removed phone still gets its answer", "services/internal/coordinator/http.go",
+     "				return nil, errNotPaired", "				return value, err", GO),
+    ("access: a prompt runs with other access than the phone shows", "services/internal/coordinator/coordinator.go",
+     "commands := s.set(o.Model, o.Access)", 'commands := s.set(o.Model, "")', GO),
+    ("access: agents see the worker's token", "services/internal/agent/agent.go",
+     'strings.HasPrefix(name, "DOOMSPEED_")', 'strings.HasPrefix(name, "DOOMSPEED__")', GO),
+    ("access: a link leads out of the workspace", "services/internal/worker/worker.go",
+     "real, err := filepath.EvalSymlinks(full)", "real, err := full, error(nil)", GO),
+    ("approvals: a choice that wasn't offered is passed on", "services/internal/coordinator/coordinator.go",
+     "				if o.ID == option {", "				if o.ID == option || len(option) > 0 {", GO),
+    ("approvals: always allowing one command allows everything", "services/internal/agent/claude.go",
+     't == "addRules" || t == "addDirectories"', 't != ""', GO),
+    ("line: each short break makes the next one longer", "services/internal/worker/worker.go",
+     "		if connected {", "		if connected && wait < shortest {", GO),
+    ("line: an answer is lost with the line it was asked on", "services/internal/worker/worker.go",
+     "			w.do(ctx, c)", "			w.do(connection, c)", GO),
+    ("app: a prompt goes without the access on the screen", "packages/DoomCore/Sources/DoomCore/Host/HostClient.swift",
+     '"prompt": prompt, "model": route.model ?? "", "access": route.access.rawValue', '"prompt": prompt, "model": route.model ?? ""', SWIFT),
+    ("app: what waits for a run is lost with the app", "packages/DoomCore/Sources/DoomCore/App/ThreadModel.swift",
+     "thread.info.queue = queue.isEmpty ? nil : queue", "thread.info.queue = nil", SWIFT),
+    ("app: a deletion is forgotten when the host is away", "packages/DoomCore/Sources/DoomCore/App/Workspace.swift",
+     "        untold[id] = route.host\n", "", SWIFT),
+    ("app: a lost answer counts as a failed run", "packages/DoomCore/Sources/DoomCore/App/ThreadModel.swift",
+     "on a line that starts after this.\n                reconnect()", 'on a line that starts after this.\n                end(run, .failed("Lost."))', SWIFT),
+    ("rules: a key in the repository", "README.md", "\n# doomspeed\n", "\n# sk-ant-" + "a1B2c3D4" * 5 + "\n# ", RULES),
+]
+
+
+def main():
+    wanted = [b for b in BUGS if all(w.lower() in b[0].lower() for w in sys.argv[1:])]
+    missed = []
+    with tempfile.TemporaryDirectory(prefix="plant-") as folder:
+        copy = pathlib.Path(folder) / "doomspeed"
+        subprocess.run(["rsync", "-a", "--exclude=.git", "--exclude=.build", "--exclude=build", f"{ROOT}/", f"{copy}/"], check=True)
+
+        def run(where, command):
+            return subprocess.run(command, shell=True, cwd=copy / where, capture_output=True, text=True)
+
+        for kind in {b[4] for b in wanted}:
+            clean = run(kind[0], kind[2])
+            if clean.returncode:
+                sys.exit(f"The checks fail without any bug in {kind[0]}:\n{(clean.stdout + clean.stderr)[-3000:]}")
+        for name, file, old, new, (where, build, check) in wanted:
+            path = copy / file
+            before = path.read_text()
+            if before.count(old) != 1:
+                sys.exit(f"{name}: the place in {file} is there {before.count(old)} times. Update scripts/plant.")
+            path.write_text(before.replace(old, new))
+            began = time.time()
+            built = run(where, build)
+            if built.returncode:
+                sys.exit(f"{name}: the bug doesn't compile, so nothing was tested:\n{built.stderr[-2000:]}")
+            result = run(where, check)
+            path.write_text(before)
+            tests = sorted(set(re.findall(r"^--- FAIL: (\S+)", result.stdout, re.M)) |
+                           set(re.findall(r"^✘ Test (?!run)(\S+)", result.stdout + result.stderr, re.M)))
+            if result.returncode:
+                print(f"caught  {name}  ({', '.join(tests) or 'failed'}, {time.time() - began:.0f} s)", flush=True)
+            else:
+                missed.append(name)
+                print(f"MISSED  {name}", flush=True)
+    print(f"\n{len(wanted) - len(missed)} of {len(wanted)} planted bugs were caught.")
+    sys.exit(1 if missed else 0)
+
+
+main()

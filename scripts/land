@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""The only way into main: takes at most three branches, checks exactly what main would become, and lands what holds.
+
+    scripts/land <branch>…              checks with "make check"
+    scripts/land --check <command> …    checks with something else
+
+Branches are checked together. If that fails they are split in half until the one at fault is found, and the others land.
+"""
+import argparse, contextlib, os, pathlib, subprocess, sys, tempfile
+
+
+def git(*args, cwd=None, check=True):
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if check and done.returncode:
+        sys.exit(f"git {' '.join(args)}: {done.stderr.strip()}")
+    return done.stdout.strip() if check else done
+
+
+@contextlib.contextmanager
+def alone():
+    path = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "land.lock"
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        sys.exit(f"Somebody is landing already. If that isn't so, delete {path}")
+    try:
+        yield
+    finally:
+        path.unlink()
+
+
+class Lander:
+    def __init__(self, checks):
+        self.checks, self.root, self.landed, self.back = checks, git("rev-parse", "--show-toplevel"), [], []
+
+    def land(self, branches):
+        with tempfile.TemporaryDirectory(prefix="land-") as folder:
+            place, main = os.path.join(folder, "candidate"), git("rev-parse", "main")
+            git("worktree", "add", "--detach", "--quiet", place, main)
+            try:
+                merged = []
+                for branch in branches:
+                    if git("merge", "--no-ff", "--quiet", "-m", f"Land {branch}", branch, cwd=place, check=False).returncode:
+                        git("merge", "--abort", cwd=place, check=False)
+                        self.send_back(branch, f"conflicts with {' and '.join(['main', *merged])}")
+                    else:
+                        merged.append(branch)
+                if not merged:
+                    return
+                problem = self.problem(place)
+                candidate = git("rev-parse", "HEAD", cwd=place)
+            finally:
+                git("worktree", "remove", "--force", place)
+        if not problem:
+            # Exactly the commit that was checked. This refuses when main has moved in the meantime.
+            git("merge", "--ff-only", "--quiet", candidate, cwd=self.root)
+            self.landed += merged
+            print(f"landed  {', '.join(merged)}  as {candidate[:9]}", flush=True)
+        elif len(merged) == 1:
+            self.send_back(merged[0], problem)
+        else:
+            print(f"red     {', '.join(merged)}: looking for the one at fault", flush=True)
+            half = len(merged) // 2
+            self.land(merged[:half])
+            self.land(merged[half:])
+
+    def problem(self, place):
+        for check in self.checks:
+            done = subprocess.run(check, shell=True, cwd=place, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if done.returncode:
+                return f"`{check}` failed:\n" + "\n".join("        " + line for line in done.stdout.splitlines()[-25:])
+        return None
+
+    def send_back(self, branch, why):
+        self.back.append(branch)
+        print(f"back    {branch}: {why}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("branches", nargs="+", metavar="branch")
+    parser.add_argument("--check", default="make check")
+    options = parser.parse_args()
+    if len(options.branches) > 3:
+        sys.exit("At most three at a time.")
+    if git("branch", "--show-current") != "main":
+        sys.exit("Run this where main is checked out.")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        sys.exit("There are uncommitted changes here. Commit them on a branch first.")
+    with alone():
+        lander = Lander([options.check])
+        lander.land(options.branches)
+    sys.exit(1 if lander.back else 0)
+
+
+main()

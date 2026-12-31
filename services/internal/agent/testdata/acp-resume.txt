@@ -1,0 +1,9 @@
+<INIT "method":"initialize"
+> {"jsonrpc":"2.0","id":$INIT,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+<LOAD "method":"session/load"
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"old","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"already on screen"}}}}
+> {"jsonrpc":"2.0","id":$LOAD,"result":{"models":{"currentModelId":"x","availableModels":[{"modelId":"x","name":"X"},{"modelId":"y","name":"Y"}]}}}
+<MODEL "method":"session/set_model"
+> {"jsonrpc":"2.0","id":$MODEL,"result":{}}
+<PROMPT "method":"session/prompt"
+> {"jsonrpc":"2.0","id":$PROMPT,"result":{"stopReason":"cancelled"}}

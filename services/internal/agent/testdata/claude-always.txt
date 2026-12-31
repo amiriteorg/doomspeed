@@ -1,0 +1,7 @@
+< "subtype":"initialize"
+> {"type":"control_response","response":{"subtype":"success","request_id":"start","response":{"models":[]}}}
+< go
+> {"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls"}],"behavior":"allow","destination":"localSettings"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}
+# Exactly the rule for this command, and nothing after it.
+< "type":"addRules"}]}
+> {"type":"result","subtype":"success","is_error":false,"result":"","usage":{"output_tokens":1}}

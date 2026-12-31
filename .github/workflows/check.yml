@@ -1,0 +1,25 @@
+# What the Mac that lands changes can't check: that it all works on Linux, and that the coordinator's image builds.
+name: check
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: services/go.mod, cache: false }
+      - run: make go lander
+      - run: docker build --file deploy/Dockerfile --tag doomspeed .
+      - name: The image starts and answers
+        run: |
+          key() { docker run --rm doomspeed key; }
+          docker run --detach --name coordinator --read-only --volume journal:/data --publish 8080:8080 \
+            --env DOOMSPEED_KEY="$(key)" --env DOOMSPEED_WORKER_TOKEN="$(key)" doomspeed
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/health ||
+            { docker logs coordinator; exit 1; }

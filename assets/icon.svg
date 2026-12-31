@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#16a34a"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">L</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128" role="img"><title>Doomspeed App Icon</title><rect x="0" y="0" width="128" height="128" fill="#B6F500"/><g transform="translate(14 14) scale(1.0000000)" fill-rule="evenodd"><path fill="#000000" d="M52 24H77C91 24 100 32.7 100 44.6C100 60.7 84.9 76 67 76H0L10.5 55 85 49.5 41 46Z"/><path fill="#000000" d="M26 24H46.5L35.71 45.57 16 44Z"/></g></svg>

@@ -1,0 +1,25 @@
+<INIT "method":"initialize"
+> {"id":$INIT,"result":{"userAgent":"codex/0.180.0"}}
+< "method":"initialized"
+<THREAD "method":"thread/start"
+<MODELS "method":"model/list"
+> {"id":$MODELS,"result":{"data":[{"id":"gpt-6.3-astra","model":"gpt-6.3-astra","displayName":"GPT-6.3-Astra","description":"Most capable","hidden":false},{"id":"old","model":"old","displayName":"Old","description":"","hidden":true}]}}
+> {"id":$THREAD,"result":{"thread":{"id":"t1"},"model":"gpt-6.3-astra"}}
+<TURN "method":"turn/start"
+> {"id":$TURN,"result":{"turn":{"id":"u1","status":"inProgress"}}}
+> {"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u1"}}}
+> {"method":"item/started","params":{"item":{"type":"userMessage","id":"m0"},"threadId":"t1","turnId":"u1"}}
+> {"method":"item/started","params":{"item":{"type":"commandExecution","id":"exec-1","command":"/opt/homebrew/bin/zsh -lc 'touch probe2.txt'","status":"inProgress","commandActions":[{"type":"unknown","command":"touch probe2.txt"}],"aggregatedOutput":null},"threadId":"t1","turnId":"u1"}}
+> {"method":"item/commandExecution/requestApproval","id":0,"params":{"threadId":"t1","turnId":"u1","itemId":"exec-1","command":"/opt/homebrew/bin/zsh -lc 'touch probe2.txt'","commandActions":[{"type":"unknown","command":"touch probe2.txt"}]}}
+< "decision":"accept"
+> {"method":"serverRequest/resolved","params":{"threadId":"t1","requestId":0}}
+> {"method":"item/commandExecution/outputDelta","params":{"threadId":"t1","turnId":"u1","itemId":"exec-1","delta":"ok\n"}}
+> {"method":"item/completed","params":{"item":{"type":"commandExecution","id":"exec-1","command":"","status":"completed","commandActions":[{"type":"unknown","command":"touch probe2.txt"}],"aggregatedOutput":null,"exitCode":1},"threadId":"t1","turnId":"u1"}}
+> {"method":"item/completed","params":{"item":{"type":"fileChange","id":"fc","status":"completed","changes":[{"path":"/a.txt","kind":{"type":"update"},"diff":"@@ -1,2 +1,2 @@\n one\n-two\n+three\n"}]},"threadId":"t1","turnId":"u1"}}
+> {"method":"item/agentMessage/delta","params":{"threadId":"other","turnId":"x","itemId":"m9","delta":"from a helper"}}
+> {"method":"item/started","params":{"item":{"type":"agentMessage","id":"m1","text":""},"threadId":"t1","turnId":"u1"}}
+> {"method":"item/agentMessage/delta","params":{"threadId":"t1","turnId":"u1","itemId":"m1","delta":"done"}}
+> {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed","error":null}}}
+<TURN2 "method":"turn/start"
+> {"id":$TURN2,"result":{"turn":{"id":"u2","status":"inProgress"}}}
+> {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u2","status":"failed","error":{"message":"Usage limit reached"}}}}

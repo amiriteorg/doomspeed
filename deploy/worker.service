@@ -1,0 +1,20 @@
+# The worker, on a Linux computer of its own. Agents run as this user and can do whatever it can, so give it a machine or
+# a virtual machine with nothing else on it. README.md has the steps.
+[Unit]
+Description=doomspeed worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=doomspeed
+Environment=PATH=/home/doomspeed/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DOOMSPEED_ROOT=/home/doomspeed/work
+# DOOMSPEED_COORDINATOR and DOOMSPEED_WORKER_TOKEN. Only root may read it.
+EnvironmentFile=/etc/doomspeed/worker.env
+ExecStart=/usr/local/bin/doomspeed work
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

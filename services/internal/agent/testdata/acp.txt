@@ -1,0 +1,17 @@
+<INIT "method":"initialize"
+> {"jsonrpc":"2.0","id":$INIT,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[{"id":"login","description":"Run `agent login`"}]}}
+<NEW "method":"session/new"
+> {"jsonrpc":"2.0","id":$NEW,"result":{"sessionId":"s1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"a/one","options":[{"value":"a/one","name":"One"},{"value":"a/two","name":"Two"}]}]}}
+<PROMPT "method":"session/prompt"
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"session_info_update","title":"Shell Command"}}}
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Hm"}}}}
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"call-1\nfc_1","title":"`touch probe3.txt`","kind":"execute","status":"pending"}}}
+# The agent numbers its own request with an id this client has used too.
+> {"jsonrpc":"2.0","id":3,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"call-1\nfc_1","title":"`touch probe3.txt`","kind":"execute"},"options":[{"optionId":"allow-once","name":"Allow once","kind":"allow_once"},{"optionId":"allow-always","name":"Allow always","kind":"allow_always"},{"optionId":"reject-once","name":"Reject","kind":"reject_once"}]}}
+< "optionId":"allow-once"
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1\nfc_1","status":"completed","rawOutput":{"exitCode":0,"stdout":"made it","stderr":""}}}}
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"e","title":"edit","kind":"edit","status":"completed","content":[{"type":"diff","path":"/b.txt","oldText":"a\nb","newText":"a\nc"}]}}}
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"plan","entries":[{"content":"Look","status":"completed"},{"content":"Leap","status":"in_progress"}]}}}
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"done"}}}}
+> {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":19637,"size":560000}}}
+> {"jsonrpc":"2.0","id":$PROMPT,"result":{"stopReason":"end_turn"}}
