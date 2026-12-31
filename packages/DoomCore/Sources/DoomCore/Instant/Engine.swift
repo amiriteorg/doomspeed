@@ -15,10 +15,11 @@ public struct InstantEngine: Sendable {
         self.locale = locale
     }
 
-    /// Loads the city list and emoji names, which takes a few milliseconds the first time.
+    /// Loads the cities, the names of emoji and what the system needs to write numbers and times, so that the first
+    /// letter doesn't wait for it.
     public static func warmUp() {
-        _ = Atlas.shared
         _ = EmojiIndex.shared
+        for question in ["how far is tokyo from paris", "time in tokyo"] { _ = InstantEngine().read(question) }
     }
 
     /// Longer text is a prompt for an agent, not a question for a card.

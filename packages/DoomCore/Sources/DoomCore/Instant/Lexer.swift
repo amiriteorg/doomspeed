@@ -66,7 +66,9 @@ enum Lexer {
     }
 
     static func fold(_ text: String) -> String {
-        text.replacingOccurrences(of: "’", with: "'")
+        // Most words have nothing to fold but their case.
+        if text.utf8.allSatisfy({ $0 < 128 }) { return text.lowercased() }
+        return text.replacingOccurrences(of: "’", with: "'")
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 

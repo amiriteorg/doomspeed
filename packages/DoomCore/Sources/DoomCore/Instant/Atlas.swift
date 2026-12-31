@@ -25,41 +25,46 @@ public final class Atlas: Sendable {
     public static let landWidth = 1024
     public static let landHeight = 512
 
-    private let places: [Place]
+    /// One city per line. A line is only read when somebody asks for it: there are thousands, and the first letter that
+    /// is typed may have to wait for all of this.
+    private let text: [UInt8]
+    private let lines: [Range<Int>]
     private let index: [String: Int]
     private let longestName: Int
     private let land: [UInt8]
 
     private init() {
-        var places: [Place] = []
-        var primary: [String: Int] = [:]
-        var aliases: [String: Int] = [:]
-        places.reserveCapacity(7400)
-        primary.reserveCapacity(8000)
+        let text = Self.resource("cities", "tsv").map { [UInt8]($0) } ?? []
+        var lines: [Range<Int>] = [], index: [String: Int] = [:], aliases: [String: Int] = [:]
+        lines.reserveCapacity(7400)
+        index.reserveCapacity(10_000)
 
-        let text = Self.resource("cities", "tsv").flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        for line in text.split(separator: "\n") {
-            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
-            guard fields.count == 7, let latitude = Double(fields[4]), let longitude = Double(fields[5]) else { continue }
-            let english = String(fields[2])
-            let country = fields[3] == "United States of America" ? "United States" : String(fields[3])
-            let place = Place(name: String(fields[0]), country: country, latitude: latitude, longitude: longitude, zone: String(fields[6]))
-            let number = places.count
+        var start = 0
+        while start < text.count {
+            let end = text[start...].firstIndex(of: 10) ?? text.count
+            let names = text[start..<end].split(separator: 9, maxSplits: 3, omittingEmptySubsequences: false)
+            defer { start = end + 1 }
+            guard names.count == 4 else { continue }
             // The file is sorted by population, so the first city with a name is the one people mean.
-            for name in [Lexer.fold(place.name), Lexer.fold(String(fields[1]))] where primary[name] == nil { primary[name] = number }
-            if !english.isEmpty {
-                let name = Lexer.fold(english)
-                if aliases[name] == nil { aliases[name] = number }
+            for (number, name) in names.prefix(3).enumerated() where !name.isEmpty && (number == 0 || name != names[number - 1]) {
+                let folded = Lexer.fold(String(decoding: name, as: UTF8.self))
+                if number == 2 { if aliases[folded] == nil { aliases[folded] = lines.count } } else if index[folded] == nil { index[folded] = lines.count }
             }
-            places.append(place)
+            lines.append(start..<end)
         }
         for (alias, name) in Self.nicknames {
-            if let number = primary[name] ?? aliases[name] { primary[alias] = number }
+            if let number = index[name] ?? aliases[name] { index[alias] = number }
         }
-        index = primary.merging(aliases) { real, _ in real }
-        longestName = index.keys.reduce(1) { max($0, $1.split(separator: " ").count) }
-        self.places = places
+        index.merge(aliases) { real, _ in real }
+        longestName = index.keys.reduce(1) { longest, name in max(longest, name.utf8.count { $0 == 32 } + 1) }
+        (self.text, self.lines, self.index) = (text, lines, index)
         land = Self.resource("land", "bin").map { [UInt8]($0) } ?? []
+    }
+
+    private func place(_ number: Int) -> Place? {
+        let fields = String(decoding: text[lines[number]], as: UTF8.self).split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard fields.count == 7, let latitude = Double(fields[4]), let longitude = Double(fields[5]) else { return nil }
+        return Place(name: fields[0], country: fields[3] == "United States of America" ? "United States" : fields[3], latitude: latitude, longitude: longitude, zone: fields[6])
     }
 
     private static let nicknames = [
@@ -73,8 +78,7 @@ public final class Atlas: Sendable {
     }
 
     public func place(named name: String) -> Place? {
-        guard let number = index[Lexer.fold(name)] else { return nil }
-        var place = places[number]
+        guard let number = index[Lexer.fold(name)], var place = place(number) else { return nil }
         // Answer with the name that was asked for, so "copenhagen" doesn't come back as "København".
         if Lexer.fold(place.name) != Lexer.fold(name), !Self.nicknames.keys.contains(Lexer.fold(name)) {
             place.name = name.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")

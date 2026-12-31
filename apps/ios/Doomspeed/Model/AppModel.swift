@@ -21,6 +21,11 @@ final class AppModel {
             store = try! ThreadStore(at: .temporaryDirectory.appending(path: "\(UUID().uuidString).db"))
         }
         workspace = Workspace(store: store, connections: Connections(phone: UIDevice.current.name), stayAwake: Self.stayAwake)
+        // While the first picture is on its way to the screen, another core gets ready for the first letter and its answer.
+        Task.detached(priority: .userInitiated) {
+            InstantEngine.warmUp()
+            _ = ParticleRenderer.shared
+        }
     }
 
     var connections: Connections { workspace.connections }
