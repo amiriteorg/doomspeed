@@ -28,8 +28,7 @@ private struct Frame {
 }
 
 /// Shared by every field of particles in the app.
-@MainActor
-final class ParticleRenderer {
+nonisolated final class ParticleRenderer: Sendable {
     static let shared = ParticleRenderer()
 
     let device: any MTLDevice

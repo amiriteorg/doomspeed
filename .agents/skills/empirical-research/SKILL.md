@@ -20,5 +20,11 @@ A simulator can't measure how fast the app starts: next to it, an app with one t
 the simulator loads the system's libraries anew each time (31 December 2026). Measure that on a phone, under Connections,
 Speed.
 
+The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
+through a thread in which an agent answered in several parts.
+
+A test that fails before the fix proves something only if it fails for the reason that you fixed. Run the finished test
+against the old code once more.
+
 Ideas from posts, papers and other people's repositories are claims too. Their numbers are theirs until they are measured
 here.

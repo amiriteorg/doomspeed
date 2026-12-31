@@ -3,6 +3,24 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## An answer is laid out once per picture, and only where it changes
+
+31 December 2026. Whatever arrives between two pictures of the screen is shown together. Finished blocks, and finished
+pieces of code of eight lines each, are never read, coloured or laid out again. A table that still grows is read again as a
+whole, 0.2 ms for up to 200 rows. Parts of an answer that aren't on the screen aren't built.
+
+Before that, each piece from the network laid out the whole code block again, and the app fell behind the model. Measured
+in the simulator on a busy Mac, the old and the new version right after each other:
+
+| What | Before | Now |
+|---|---|---|
+| 38 KB answer with 300 lines of code, which the network delivers in 22 s | 242 s | 22 s |
+| Table of 120 rows, which the network delivers in 7 s | 24 s | 8 s |
+| Main thread while they arrive | 100 % busy | about 50 % |
+
+Colouring stays our own. What an unfinished comment or string passes on to the next piece is one value, and a test compares
+the pieces with the whole. A phone still has to confirm the numbers.
+
 ## A phone sends the access along with each prompt
 
 31 December 2026. The access is a part of the prompt's request, not only a setting of the thread.
@@ -39,9 +57,9 @@ coordinator says something every 15 seconds, so a dead line is noticed.
 31 December 2026. The docket proposed Rust.
 
 The server moves lines between sockets, files and processes. Go does that without a dependency and builds in seconds, for
-every system. From a prompt to the agent's first word, `TestLatency` measured 33 ms at the median on a very busy Mac (load
-190), and 51 to 103 ms at the 95th percentile. The target is 50 ms and still has to be measured on a quiet server. Rust
-comes back if Go turns out to be what is slow.
+every system. From a prompt to the agent's first word, `TestLatency` measured 0.7 ms at the median and 1.4 ms at the 95th
+percentile on a quiet Linux machine with four processors. The target is 50 ms. Rust comes back if Go turns out to be what is
+slow.
 
 ## Files, not a database, on the server. SQLite in the app
 

@@ -130,6 +130,7 @@ private struct ThreadsView: View {
 
     private func row(_ info: ThreadInfo, excerpt: String) -> some View {
         Button {
+            NextFrame.after { app.workspace.measurements.record(.open, $0) }
             app.workspace.select(info.id)
             dismiss()
         } label: {

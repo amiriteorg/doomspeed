@@ -14,6 +14,11 @@ final class AppModel {
     var sheet: Sheet?
 
     init() {
+        // While the first picture is on its way to the screen, another core gets ready for the first letter and its answer.
+        Task.detached(priority: .userInitiated) {
+            InstantEngine.warmUp()
+            _ = ParticleRenderer.shared
+        }
         let folder = URL.applicationSupportDirectory.appending(path: "doomspeed")
         let store: ThreadStore
         do { store = try ThreadStore(at: folder.appending(path: "threads.db")) } catch {

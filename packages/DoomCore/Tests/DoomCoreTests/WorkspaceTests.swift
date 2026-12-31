@@ -76,7 +76,7 @@ import Testing
         }
         app = try launch()
         let thread = app.current!
-        #expect(thread.turns.count == 24 && thread.hasEarlier && thread.turns[0].turn.prompt == "number 6")
+        #expect(thread.turns.count == 12 && thread.hasEarlier && thread.turns[0].turn.prompt == "number 18")
         thread.draft = "last"
         thread.submit()
         try await until("answered") { !thread.isRunning }
@@ -85,6 +85,21 @@ import Testing
         app = try launch()
         app.current.loadEarlier()
         #expect(app.current.turns.map(\.turn.prompt) == (0..<30).map { "number \($0)" } + ["last"])
+    }
+
+    /// Words can come faster than the screen shows pictures. They are shown together then, and none is missing.
+    @Test func aFastAnswerIsShownOncePerPicture() async throws {
+        let (_, echo) = try await provider(pause: .milliseconds(1))
+        let app = try launch()
+        try await app.connections.add(echo, key: "k")
+        app.choose(.model(provider: echo.id, model: "echo"))
+        let words = (0..<300).map(String.init).joined(separator: " "), start = ContinuousClock.now
+        app.current.draft = words
+        app.current.submit()
+        try await until("answered") { !app.current.isRunning }
+        let pictures = Double(app.measurements.summaries.first { $0.kind == .apply }?.count ?? 0)
+        #expect(pictures > 0 && pictures <= (ContinuousClock.now - start) / .seconds(1) * 60 + 1)
+        #expect(app.current.turns[0].turn.answer == words + " ")
     }
 
     @Test func stoppingKeepsWhatArrived() async throws {
@@ -198,7 +213,8 @@ import Testing
 
     /// A host with one thread. `drops` answers to a run get lost on the way back, although the run was started.
     private final class FakeHost: Sendable {
-        struct State { var journal: [String] = [], runs: [String] = [], posts = 0, exists = false, deleted = 0, answers = true, arrives = true }
+        /// The entry with the number `lost` is left out once.
+        struct State { var journal: [String] = [], lost = 0, comesAtOnce = false, runs: [String] = [], posts = 0, exists = false, deleted = 0, answers = true, arrives = true }
         let state = Shared(State())
 
         func add(_ entry: String) { state.withLock { $0.journal.append("{\"seq\":\($0.journal.count + 1),\"at\":1700000000000,\(entry)}") } }
@@ -214,7 +230,10 @@ import Testing
                     let after = Int(request.query["after"]!)!
                     return state.withLock { state in
                         guard state.exists else { return .json(["error": "There is no such thread."], status: 404) }
-                        return .events(state.journal.dropFirst(after) + [#"{"kind":"live","seq":\#(state.journal.count),"online":true}"#])
+                        defer { state.lost = 0 }
+                        let entries = state.journal.enumerated().dropFirst(after).filter { $0.offset + 1 != state.lost }.map(\.element)
+                        let events = entries + [#"{"kind":"live","seq":\#(state.journal.count),"online":true}"#]
+                        return .events(state.comesAtOnce ? [events.joined(separator: "\n\ndata: ")] : events)
                     }
                 case ("POST", "runs"):
                     let run = request.json["id"].string!, prompt = request.json["prompt"].string!
@@ -310,6 +329,32 @@ import Testing
         #expect(try launch().current.queue.isEmpty)
     }
 
+    /// While this phone was away, its run ended and another phone asked something. The host says so in one go, or leaves out
+    /// that the thread is at work again.
+    @Test(arguments: [(end: "finished", lost: 0), ("finished", 4), ("failed", 0)]) func whatWaitsDoesNotGetInTheWay(_ end: String, _ lost: Int) async throws {
+        let host = FakeHost(), server = try await host.server()
+        var app = try launch()
+        try await pair(app, server)
+        var info = ThreadInfo(title: "At work", route: app.current.route, created: Date())
+        (info.synced, info.queue) = (2, ["and then"])
+        app.store.save(info, [0: Turn(id: "run-00001", prompt: "go", source: "", status: .running, sent: info.created)])
+        for entry in [#""kind":"prompt","run":"run-00001","text":"go""#, #""kind":"running","run":"run-00001""#, #""kind":"\#(end)","text":"No.""#, #""kind":"prompt","run":"run-00002","text":"from the other""#, #""kind":"running","run":"run-00002""#] { host.add(entry) }
+        host.state.withLock { ($0.exists, $0.comesAtOnce, $0.lost) = (true, true, lost) }
+        app = try launch()
+        app.select(info.id)
+        let thread = app.current!
+        thread.follow()
+        try await until("everything is here") { thread.info.synced >= 5 && thread.turns.count > 1 }
+        #expect(thread.turns.map(\.turn.prompt) == ["go", "from the other"] && thread.isRunning)
+        // After a failure it goes back to the person who wrote it.
+        #expect((thread.queue, thread.draft) == (end == "failed" ? ([], "and then") : (["and then"], "")))
+        host.add(#""kind":"finished""#)
+        thread.reconnect()
+        // What waited, if it still does, is a run of four entries.
+        try await until("all is done") { thread.info.synced >= (end == "failed" ? 6 : 10) }
+        #expect(host.state.withLock { $0.posts } == (end == "failed" ? 0 : 1) && thread.queue.isEmpty && !thread.isRunning)
+    }
+
     /// The worst case: the prompt arrived, but the phone didn't hear so.
     @Test func aLostAnswerDoesNotSendTwice() async throws {
         let host = FakeHost(), server = try await host.server(), app = try launch()
@@ -380,6 +425,20 @@ import Testing
         #expect(app.current.turns[1].turn.prompt == "from the other" && app.current.turns[1].turn.answer == "Yes.")
     }
 
+    /// The line is asked for what is missing. What came before that is on the screen and on the disk already.
+    @Test func aGapLosesNothing() async throws {
+        let host = FakeHost(), server = try await host.server()
+        var app = try launch()
+        try await pair(app, server)
+        for entry in [#""kind":"prompt","run":"run-00001","text":"first""#, #""kind":"running","run":"run-00001""#, #""kind":"text","text":"Complete.""#, #""kind":"finished""#, #""kind":"title","text":"Newer""#, #""kind":"title","text":"New""#] { host.add(entry) }
+        host.state.withLock { ($0.exists, $0.comesAtOnce, $0.lost) = (true, true, 5) }
+        app.current.follow()
+        try await until("everything arrived") { app.current.title == "New" }
+        #expect(app.current.turns.map(\.turn.answer) == ["Complete."] && !app.current.isRunning)
+        app = try launch()
+        #expect(app.current.turns.map(\.turn.answer) == ["Complete."])
+    }
+
     /// Turns that are put in front of the running one move it, and what still arrives has to find it.
     @Test func olderTurnsLoadWhileAnAnswerArrives() async throws {
         let host = FakeHost(), server = try await host.server()
@@ -393,7 +452,7 @@ import Testing
         app = try launch()
         app.select(info.id)
         let thread = app.current!
-        #expect(thread.turns.count == 24 && thread.hasEarlier)
+        #expect(thread.turns.count == 12 && thread.hasEarlier)
         for entry in [#""kind":"prompt","run":"new-0001","text":"last""#, #""kind":"running","run":"new-0001""#, #""kind":"text","text":"One ""#] { host.add(entry) }
         try await until("an answer has begun") { thread.turns.last!.turn.answer == "One " }
         thread.loadEarlier()

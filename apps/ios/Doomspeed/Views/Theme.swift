@@ -35,15 +35,15 @@ enum Theme {
     /// Only for something that opens where it was tapped.
     static let quick = Animation.spring(duration: 0.24, bounce: 0.08)
 
-    static func code(_ style: Highlighter.Style) -> Color {
-        switch style {
-        case .comment: .secondary
-        case .string: warning
-        case .number: Color(light: RGB(hex: 0x1F4FD8), dark: RGB(hex: 0x8FB4FF))
-        case .keyword: light
-        case .type: Color(light: RGB(hex: 0x6A35B8), dark: RGB(hex: 0xD3B2FF))
-        }
-    }
+    /// Plain colours: one that looks at its surroundings does so again for every word of the code.
+    static func code(_ style: Highlighter.Style, isDark: Bool) -> Color { (isDark ? darkCode : lightCode)[style]! }
+
+    private static let lightCode: [Highlighter.Style: Color] = [
+        .comment: Color(RGB(hex: 0x6E6E6E)), .string: Color(RGB(hex: 0x8A5A00)), .number: Color(RGB(hex: 0x1F4FD8)), .keyword: Color(olive), .type: Color(RGB(hex: 0x6A35B8)),
+    ]
+    private static let darkCode: [Highlighter.Style: Color] = [
+        .comment: Color(RGB(hex: 0x9A9A9A)), .string: Color(RGB(hex: 0xF2B84B)), .number: Color(RGB(hex: 0x8FB4FF)), .keyword: Color(lime), .type: Color(RGB(hex: 0xD3B2FF)),
+    ]
 
     static func particle(_ color: RGB) -> SIMD4<Float> { [Float(color.red), Float(color.green), Float(color.blue), 1] }
 }

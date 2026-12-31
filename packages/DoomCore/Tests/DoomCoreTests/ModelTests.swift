@@ -194,7 +194,7 @@ private func provider(_ dialect: Provider.Dialect, at base: URL = URL(string: "h
 }
 
 @Suite struct Models {
-    private func collect(_ stream: AsyncThrowingStream<[Event], any Error>) async -> (events: [Event], problem: (any Error)?) {
+    private func collect(_ stream: Arrivals<Event>) async -> (events: [Event], problem: (any Error)?) {
         var events: [Event] = []
         do { for try await some in stream { events += some } } catch { return (events, error) }
         return (events, nil)

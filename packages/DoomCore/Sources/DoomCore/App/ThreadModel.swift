@@ -90,7 +90,7 @@ public final class ThreadModel: Identifiable {
     /// Opens what is stored. The last turns are enough for the first screen.
     init(workspace: Workspace, info: ThreadInfo) {
         self.workspace = workspace
-        let stored = (try? workspace.store.turns(of: info.id, limit: 24)) ?? (turns: [], position: 0)
+        let stored = (try? workspace.store.turns(of: info.id, limit: 12)) ?? (turns: [], position: 0)
         thread = Conversation(info: info, turns: stored.turns)
         offset = stored.position
         id = info.id
@@ -210,6 +210,10 @@ public final class ThreadModel: Identifiable {
 
     // MARK: Sending
 
+    /// The screen shows sixty pictures in a second. Laying out more than that is work that nobody sees, so what comes in
+    /// between is shown together.
+    private static let picture = Duration.seconds(1) / 60
+
     private func send(_ text: String, as run: String) {
         guard let route else { return }
         // A model has no memory of its own and is told the whole thread each time.
@@ -238,7 +242,9 @@ public final class ThreadModel: Identifiable {
                 self?.change(run) { $0.status = .queued }
                 while true {
                     do {
-                        for try await events in connections.client.answer(messages, from: model, of: provider, key: key) { self?.take(events, for: run) }
+                        for try await events in connections.client.answer(messages, from: model, of: provider, key: key).every(Self.picture) {
+                            self?.take(events, for: run)
+                        }
                         try Task.checkCancellation()
                         break
                     } catch let problem as Problem where problem.status == 401 && isFirst && provider == .chatGPT {
@@ -338,7 +344,7 @@ public final class ThreadModel: Identifiable {
         following = Task { [weak self, id, start = thread.info.synced] in
             var end: Problem?
             do {
-                for try await signals in host.follow(id, after: start) {
+                for try await signals in host.follow(id, after: start).every(Self.picture) {
                     guard let self, !Task.isCancelled else { return }
                     take(signals)
                 }
@@ -368,16 +374,18 @@ public final class ThreadModel: Identifiable {
 
     private func take(_ signals: [HostClient.Signal]) {
         guard let route else { return }
-        var changed: Set<Int> = [], known = false
+        var changed: Set<Int> = [], known = false, isMissingSome = false
         workspace.measurements.measure(.apply) {
-            for signal in signals {
+            signals: for signal in signals {
                 switch signal {
                 case .entry(let entry):
                     known = true
                     switch thread.apply(entry, source: workspace.name(of: route, session: thread.session)) {
                     case .applied(let index?): changed.insert(index)
                     case .applied(nil), .known: break
-                    case .gap: return reconnect()
+                    case .gap:
+                        isMissingSome = true
+                        break signals
                     }
                 case .live(_, let online):
                     line = .live(workerIsOnline: online)
@@ -388,15 +396,19 @@ public final class ThreadModel: Identifiable {
             for index in changed.sorted() { show(index) }
             publish()
         }
-        guard known else { return }
-        if let last = changed.max(), thread.turns[last].status.isOver {
+        // What came before the gap is kept, and the line is asked for what follows it.
+        if isMissingSome { reconnect() }
+        // The next run can have begun in the same moment.
+        let ends = changed.map { thread.turns[$0].status }.filter(\.isOver)
+        if !ends.isEmpty {
             thread.info.updated = Date()
             save()
             workspace.changed(self)
-            runIsOver(last)
-        } else {
+            runsAreOver(ends)
+        } else if known {
             saveNowAndThen()
         }
+        sendNext()
     }
 
     /// The host has sent everything it ever got, and this prompt isn't in it.
@@ -444,14 +456,20 @@ public final class ThreadModel: Identifiable {
         change(run) { $0.end(status, at: Date()) }
         save()
         workspace.changed(self)
-        runIsOver(index)
+        runsAreOver([thread.turns[index].status])
+        sendNext()
     }
 
-    private func runIsOver(_ index: Int) {
+    private func runsAreOver(_ ends: [Turn.Status]) {
         isStopping = false
-        guard index == thread.turns.count - 1, !queue.isEmpty else { return }
         // After a failure the next one would most likely fail the same way.
-        guard thread.turns[index].status == .finished else { return returnQueue() }
+        if ends.contains(where: { $0 != .finished }) { returnQueue() }
+    }
+
+    private func sendNext() {
+        guard !queue.isEmpty, !thread.isBusy else { return }
+        // Until the host has told everything, another phone's run can be under way.
+        if case .agent = route { guard case .live = line else { return } }
         // Sending stores the turn and the shorter queue at once. In two steps it could get lost or be sent twice.
         let typed = draft, next = queue.removeFirst()
         send(next, as: ThreadInfo.newID())

@@ -64,9 +64,10 @@ struct ChatView: View {
     }
 
     private func list(_ entries: [Entry]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 40) {
+        // Each part of an answer is a row of its own, with its distance to the one above. A long answer costs only what is seen of it.
+        LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(entries) { entry in
-                EntryView(turn: entry.turn, draft: entry.turn == nil ? draftInstant : nil, isLast: entry.id == thread.turns.last?.id, thread: thread)
+                EntryView(turn: entry.turn, draft: entry.turn == nil ? draftInstant : nil, isFirst: entry.id == entries.first?.id, isLast: entry.id == thread.turns.last?.id, thread: thread)
             }
         }
     }

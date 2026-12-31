@@ -1,20 +1,26 @@
 import DoomCore
 import SwiftUI
 
+/// A row of the thread. The list only looks at the innermost id, and leaves out a row whose id it has seen already. So an id
+/// names the turn as well, and not only the place in it.
+struct RowID: Hashable {
+    let turn: String
+    let part: Int
+    var block = 0
+}
+
 /// A question and its answer. An answer to the question being typed uses the same view, so it doesn't move when it is sent.
 struct EntryView: View {
     /// Nil while the question is still being typed.
     let turn: TurnModel?
     let draft: Instant?
-    let isLast: Bool
+    let isFirst, isLast: Bool
     let thread: ThreadModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let turn { Command(text: turn.turn.prompt) }
-            if let instant = turn?.turn.instant ?? draft { InstantCard(instant: instant) }
-            if let turn, !turn.isInstant { AnswerView(turn: turn.turn, isLast: isLast, thread: thread) }
-        }
+        if let turn { Command(text: turn.turn.prompt).padding(.top, isFirst ? 0 : 40) }
+        if let instant = turn?.turn.instant ?? draft { InstantCard(instant: instant).padding(.top, turn != nil ? 12 : isFirst ? 0 : 40) }
+        if let turn, !turn.isInstant { AnswerView(turn: turn.turn, isLast: isLast, thread: thread) }
     }
 }
 
@@ -42,22 +48,23 @@ private struct AnswerView: View {
     /// Tools that ran right after each other are one group.
     private struct Item: Identifiable {
         enum Content { case text(MarkdownStream), thought(String), tools([ToolCall]), notice(String), decision(title: String, subject: String, choice: String) }
-        let id: Int
+        let id: RowID
         var content: Content
     }
 
     private var items: [Item] {
         var items: [Item] = []
         for (index, part) in turn.parts.enumerated() {
+            let id = RowID(turn: turn.id, part: index)
             switch part {
-            case .text(let text): items.append(Item(id: index, content: .text(text)))
-            case .thought(let text): items.append(Item(id: index, content: .thought(text)))
-            case .notice(let text): items.append(Item(id: index, content: .notice(text)))
+            case .text(let text): items.append(Item(id: id, content: .text(text)))
+            case .thought(let text): items.append(Item(id: id, content: .thought(text)))
+            case .notice(let text): items.append(Item(id: id, content: .notice(text)))
             case .decision(let title, let subject, let choice, let role):
                 // What was approved once is in the line of the step itself.
-                if role != .allow { items.append(Item(id: index, content: .decision(title: title, subject: subject, choice: choice))) }
+                if role != .allow { items.append(Item(id: id, content: .decision(title: title, subject: subject, choice: choice))) }
             case .tool(let call):
-                if case .tools(let calls)? = items.last?.content { items[items.count - 1].content = .tools(calls + [call]) } else { items.append(Item(id: index, content: .tools([call]))) }
+                if case .tools(let calls)? = items.last?.content { items[items.count - 1].content = .tools(calls + [call]) } else { items.append(Item(id: id, content: .tools([call]))) }
             }
         }
         return items
@@ -65,22 +72,22 @@ private struct AnswerView: View {
 
     var body: some View {
         let items = items, isRunning = !turn.status.isOver
-        VStack(alignment: .leading, spacing: 14) {
-            if !turn.plan.isEmpty { PlanView(steps: turn.plan) }
-            ForEach(items) { item in
-                let isGrowing = isRunning && item.id == items.last?.id
-                switch item.content {
-                case .text(let text): MarkdownView(stream: text, isGrowing: isGrowing)
-                case .thought(let text): ThoughtView(text: text)
-                case .tools(let calls): ToolGroup(calls: calls, isLast: isGrowing)
-                case .notice(let text): Text(text).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-                case .decision(let title, let subject, let choice): DecisionView(title: title, subject: subject, choice: choice)
-                }
+        if !turn.plan.isEmpty { PlanView(steps: turn.plan).padding(.top, Self.gap) }
+        ForEach(items) { item in
+            let isGrowing = isRunning && item.id == items.last?.id
+            switch item.content {
+            case .text(let text): MarkdownView(id: item.id, stream: text, isGrowing: isGrowing, above: Self.gap)
+            case .thought(let text): ThoughtView(text: text).padding(.top, Self.gap)
+            case .tools(let calls): ToolGroup(calls: calls, isLast: isGrowing).padding(.top, Self.gap)
+            case .notice(let text): Text(text).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled).padding(.top, Self.gap)
+            case .decision(let title, let subject, let choice): DecisionView(title: title, subject: subject, choice: choice).padding(.top, Self.gap)
             }
-            if isLast { RunLine(thread: thread, turn: turn, hasCaret: hasCaret(items.last)) }
-            if !isRunning { ending }
         }
+        if isLast { RunLine(thread: thread, turn: turn, hasCaret: hasCaret(items.last)).padding(.top, Self.gap) }
+        if !isRunning { VStack(alignment: .leading, spacing: Self.gap) { ending }.padding(.top, Self.gap) }
     }
+
+    private static let gap: CGFloat = 14
 
     private func hasCaret(_ item: Item?) -> Bool {
         if case .text(let text)? = item?.content { MarkdownView.endsInWords(text) } else { false }
@@ -113,7 +120,7 @@ private struct AnswerView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows the details of this run")
             Spacer(minLength: 8)
-            if !turn.answer.isEmpty { CopyButton(text: turn.answer, label: "Copy answer").padding(.trailing, -12) }
+            if !turn.answer.isEmpty { CopyButton(text: { turn.answer }, label: "Copy answer").padding(.trailing, -12) }
         }
         .padding(.vertical, -8)
     }
