@@ -1,0 +1,4 @@
+<INIT "method":"initialize"
+> {"jsonrpc":"2.0","id":$INIT,"result":{"protocolVersion":1,"authMethods":[{"id":"k","description":"Use an API key"}]}}
+<NEW "method":"session/new"
+> {"jsonrpc":"2.0","id":$NEW,"error":{"code":-32000,"message":"Gemini API key is missing or not configured."}}

@@ -1,0 +1,15 @@
+<STATE "type":"get_state"
+<MODELS "type":"get_available_models"
+> {"id":$MODELS,"type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"glm","name":"GLM","provider":"zai"}]}}
+> {"id":$STATE,"type":"response","command":"get_state","success":true,"data":{"sessionId":"p1","model":{"id":"glm","name":"GLM","provider":"zai"}}}
+<PROMPT "type":"prompt"
+> {"id":$PROMPT,"type":"response","command":"prompt","success":true}
+> {"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":0}}
+> {"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Looking. "}}
+> {"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"ls -la"}}
+> {"type":"tool_execution_update","toolCallId":"c1","toolName":"bash","args":{"command":"ls -la"},"partialResult":{"content":[{"type":"text","text":"tot"}]}}
+> {"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"total 48"}]},"isError":false}
+> {"type":"extension_ui_request","id":"q1","method":"confirm","title":"Clear?","message":"All of it."}
+< "confirmed":true
+> {"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
+> {"type":"agent_settled"}
