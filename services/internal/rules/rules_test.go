@@ -63,6 +63,9 @@ func TestTheRules(t *testing.T) {
 			}
 			return nil
 		}
+		if name == ".git" {
+			return nil // in a worktree it is a file that says where the repository is
+		}
 		if info, err := d.Info(); err != nil || !info.Mode().IsRegular() || info.Size() > 2<<20 {
 			return err
 		}
