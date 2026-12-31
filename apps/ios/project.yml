@@ -1,0 +1,54 @@
+name: Doomspeed
+options:
+  bundleIdPrefix: app
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  DoomCore:
+    path: ../../packages/DoomCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEAD_CODE_STRIPPING: YES
+    MTL_FAST_MATH: YES
+  configs:
+    Release:
+      SWIFT_COMPILATION_MODE: wholemodule
+targets:
+  Doomspeed:
+    type: application
+    platform: iOS
+    sources: [Doomspeed]
+    dependencies:
+      - package: DoomCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.doomspeed
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: doomspeed
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: app.doomspeed
+            CFBundleURLSchemes: [doomspeed]
+        LSApplicationCategoryType: public.app-category.productivity
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        # Without this, the system draws the app at 60 pictures a second at most.
+        CADisableMinimumFrameDurationOnPhone: true
+        UILaunchScreen:
+          UIColorName: Launch
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSAppTransportSecurity:
+          # A server at home has no certificate. Everything else has to be encrypted.
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: doomspeed connects to hosts and model servers on your network that you add yourself.
