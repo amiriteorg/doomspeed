@@ -213,8 +213,8 @@ import Testing
 
     /// A host with one thread. `drops` answers to a run get lost on the way back, although the run was started.
     private final class FakeHost: Sendable {
-        /// The entry with the number `lost` is left out once, and the others come together.
-        struct State { var journal: [String] = [], lost = 0, runs: [String] = [], posts = 0, exists = false, deleted = 0, answers = true, arrives = true }
+        /// The entry with the number `lost` is left out once.
+        struct State { var journal: [String] = [], lost = 0, comesAtOnce = false, runs: [String] = [], posts = 0, exists = false, deleted = 0, answers = true, arrives = true }
         let state = Shared(State())
 
         func add(_ entry: String) { state.withLock { $0.journal.append("{\"seq\":\($0.journal.count + 1),\"at\":1700000000000,\(entry)}") } }
@@ -233,7 +233,7 @@ import Testing
                         defer { state.lost = 0 }
                         let entries = state.journal.enumerated().dropFirst(after).filter { $0.offset + 1 != state.lost }.map(\.element)
                         let events = entries + [#"{"kind":"live","seq":\#(state.journal.count),"online":true}"#]
-                        return .events(state.lost > 0 ? [events.joined(separator: "\n\ndata: ")] : events)
+                        return .events(state.comesAtOnce ? [events.joined(separator: "\n\ndata: ")] : events)
                     }
                 case ("POST", "runs"):
                     let run = request.json["id"].string!, prompt = request.json["prompt"].string!
@@ -329,6 +329,32 @@ import Testing
         #expect(try launch().current.queue.isEmpty)
     }
 
+    /// While this phone was away, its run ended and another phone asked something. The host says so in one go, or leaves out
+    /// that the thread is at work again.
+    @Test(arguments: [(end: "finished", lost: 0), ("finished", 4), ("failed", 0)]) func whatWaitsDoesNotGetInTheWay(_ end: String, _ lost: Int) async throws {
+        let host = FakeHost(), server = try await host.server()
+        var app = try launch()
+        try await pair(app, server)
+        var info = ThreadInfo(title: "At work", route: app.current.route, created: Date())
+        (info.synced, info.queue) = (2, ["and then"])
+        app.store.save(info, [0: Turn(id: "run-00001", prompt: "go", source: "", status: .running, sent: info.created)])
+        for entry in [#""kind":"prompt","run":"run-00001","text":"go""#, #""kind":"running","run":"run-00001""#, #""kind":"\#(end)","text":"No.""#, #""kind":"prompt","run":"run-00002","text":"from the other""#, #""kind":"running","run":"run-00002""#] { host.add(entry) }
+        host.state.withLock { ($0.exists, $0.comesAtOnce, $0.lost) = (true, true, lost) }
+        app = try launch()
+        app.select(info.id)
+        let thread = app.current!
+        thread.follow()
+        try await until("everything is here") { thread.info.synced >= 5 && thread.turns.count > 1 }
+        #expect(thread.turns.map(\.turn.prompt) == ["go", "from the other"] && thread.isRunning)
+        // After a failure it goes back to the person who wrote it.
+        #expect((thread.queue, thread.draft) == (end == "failed" ? ([], "and then") : (["and then"], "")))
+        host.add(#""kind":"finished""#)
+        thread.reconnect()
+        // What waited, if it still does, is a run of four entries.
+        try await until("all is done") { thread.info.synced >= (end == "failed" ? 6 : 10) }
+        #expect(host.state.withLock { $0.posts } == (end == "failed" ? 0 : 1) && thread.queue.isEmpty && !thread.isRunning)
+    }
+
     /// The worst case: the prompt arrived, but the phone didn't hear so.
     @Test func aLostAnswerDoesNotSendTwice() async throws {
         let host = FakeHost(), server = try await host.server(), app = try launch()
@@ -405,7 +431,7 @@ import Testing
         var app = try launch()
         try await pair(app, server)
         for entry in [#""kind":"prompt","run":"run-00001","text":"first""#, #""kind":"running","run":"run-00001""#, #""kind":"text","text":"Complete.""#, #""kind":"finished""#, #""kind":"title","text":"Newer""#, #""kind":"title","text":"New""#] { host.add(entry) }
-        host.state.withLock { $0.exists = true; $0.lost = 5 }
+        host.state.withLock { ($0.exists, $0.comesAtOnce, $0.lost) = (true, true, 5) }
         app.current.follow()
         try await until("everything arrived") { app.current.title == "New" }
         #expect(app.current.turns.map(\.turn.answer) == ["Complete."] && !app.current.isRunning)

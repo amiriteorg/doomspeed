@@ -396,18 +396,19 @@ public final class ThreadModel: Identifiable {
             for index in changed.sorted() { show(index) }
             publish()
         }
-        guard known else { return }
+        // What came before the gap is kept, and the line is asked for what follows it.
+        if isMissingSome { reconnect() }
         // The next run can have begun in the same moment.
-        if let last = changed.filter({ thread.turns[$0].status.isOver }).max() {
+        let ends = changed.map { thread.turns[$0].status }.filter(\.isOver)
+        if !ends.isEmpty {
             thread.info.updated = Date()
             save()
             workspace.changed(self)
-            runIsOver(last)
-        } else {
+            runsAreOver(ends)
+        } else if known {
             saveNowAndThen()
         }
-        // What came before the gap is kept, and the line is asked for what follows it.
-        if isMissingSome { reconnect() }
+        sendNext()
     }
 
     /// The host has sent everything it ever got, and this prompt isn't in it.
@@ -455,14 +456,20 @@ public final class ThreadModel: Identifiable {
         change(run) { $0.end(status, at: Date()) }
         save()
         workspace.changed(self)
-        runIsOver(index)
+        runsAreOver([thread.turns[index].status])
+        sendNext()
     }
 
-    private func runIsOver(_ index: Int) {
+    private func runsAreOver(_ ends: [Turn.Status]) {
         isStopping = false
-        guard index == thread.turns.count - 1, !queue.isEmpty else { return }
         // After a failure the next one would most likely fail the same way.
-        guard thread.turns[index].status == .finished else { return returnQueue() }
+        if ends.contains(where: { $0 != .finished }) { returnQueue() }
+    }
+
+    private func sendNext() {
+        guard !queue.isEmpty, !thread.isBusy else { return }
+        // Until the host has told everything, another phone's run can be under way.
+        if case .agent = route { guard case .live = line else { return } }
         // Sending stores the turn and the shorter queue at once. In two steps it could get lost or be sent twice.
         let typed = draft, next = queue.removeFirst()
         send(next, as: ThreadInfo.newID())
