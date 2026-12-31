@@ -22,11 +22,19 @@ public struct Arrivals<Item: Sendable>: AsyncSequence, Sendable {
     public struct AsyncIterator: AsyncIteratorProtocol {
         fileprivate var news: AsyncThrowingStream<Void, any Error>.AsyncIterator
         fileprivate let writer: Writer
+        fileprivate let pace: Duration?
+        private var last: ContinuousClock.Instant?
+
+        fileprivate init(_ arrivals: Arrivals) { (news, writer, pace) = (arrivals.news.makeAsyncIterator(), arrivals.writer, arrivals.pace) }
 
         public mutating func next(isolation actor: isolated (any Actor)? = #isolation) async throws -> [Item]? {
+            // Whoever is stopped while waiting here still gets what has come by then.
+            if let pace, let last { try? await Task.sleep(until: last + pace) }
             while try await news.next(isolation: actor) != nil {
                 let items = writer.take()
-                if !items.isEmpty { return items }
+                guard !items.isEmpty else { continue }
+                last = .now
+                return items
             }
             return nil
         }
@@ -34,6 +42,7 @@ public struct Arrivals<Item: Sendable>: AsyncSequence, Sendable {
 
     private let news: AsyncThrowingStream<Void, any Error>
     private let writer: Writer
+    private var pace: Duration?
 
     /// The work ends with the loop over what it adds. What it added before an error comes before the error.
     init(_ work: @escaping @Sendable (Writer) async throws -> Void) {
@@ -50,5 +59,12 @@ public struct Arrivals<Item: Sendable>: AsyncSequence, Sendable {
         (self.news, self.writer) = (news, writer)
     }
 
-    public func makeAsyncIterator() -> AsyncIterator { AsyncIterator(news: news.makeAsyncIterator(), writer: writer) }
+    /// Hands over at most once in this time. The first doesn't wait.
+    func every(_ pace: Duration) -> Self {
+        var arrivals = self
+        arrivals.pace = pace
+        return arrivals
+    }
+
+    public func makeAsyncIterator() -> AsyncIterator { AsyncIterator(self) }
 }

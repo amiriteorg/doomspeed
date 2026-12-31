@@ -211,8 +211,8 @@ public final class ThreadModel: Identifiable {
     // MARK: Sending
 
     /// The screen shows sixty pictures in a second. Laying out more than that is work that nobody sees, so what comes in
-    /// between is shown together. The first word doesn't wait.
-    private static func nextFrame() async throws { try await Task.sleep(for: .seconds(1) / 60) }
+    /// between is shown together.
+    private static let picture = Duration.seconds(1) / 60
 
     private func send(_ text: String, as run: String) {
         guard let route else { return }
@@ -242,9 +242,8 @@ public final class ThreadModel: Identifiable {
                 self?.change(run) { $0.status = .queued }
                 while true {
                     do {
-                        for try await events in connections.client.answer(messages, from: model, of: provider, key: key) {
+                        for try await events in connections.client.answer(messages, from: model, of: provider, key: key).every(Self.picture) {
                             self?.take(events, for: run)
-                            try await Self.nextFrame()
                         }
                         try Task.checkCancellation()
                         break
@@ -345,10 +344,9 @@ public final class ThreadModel: Identifiable {
         following = Task { [weak self, id, start = thread.info.synced] in
             var end: Problem?
             do {
-                for try await signals in host.follow(id, after: start) {
+                for try await signals in host.follow(id, after: start).every(Self.picture) {
                     guard let self, !Task.isCancelled else { return }
                     take(signals)
-                    try await Self.nextFrame()
                 }
             } catch { end = error as? Problem }
             guard let self, !Task.isCancelled, let end else { return }
@@ -376,16 +374,18 @@ public final class ThreadModel: Identifiable {
 
     private func take(_ signals: [HostClient.Signal]) {
         guard let route else { return }
-        var changed: Set<Int> = [], known = false
+        var changed: Set<Int> = [], known = false, isMissingSome = false
         workspace.measurements.measure(.apply) {
-            for signal in signals {
+            signals: for signal in signals {
                 switch signal {
                 case .entry(let entry):
                     known = true
                     switch thread.apply(entry, source: workspace.name(of: route, session: thread.session)) {
                     case .applied(let index?): changed.insert(index)
                     case .applied(nil), .known: break
-                    case .gap: return reconnect()
+                    case .gap:
+                        isMissingSome = true
+                        break signals
                     }
                 case .live(_, let online):
                     line = .live(workerIsOnline: online)
@@ -397,7 +397,8 @@ public final class ThreadModel: Identifiable {
             publish()
         }
         guard known else { return }
-        if let last = changed.max(), thread.turns[last].status.isOver {
+        // The next run can have begun in the same moment.
+        if let last = changed.filter({ thread.turns[$0].status.isOver }).max() {
             thread.info.updated = Date()
             save()
             workspace.changed(self)
@@ -405,6 +406,8 @@ public final class ThreadModel: Identifiable {
         } else {
             saveNowAndThen()
         }
+        // What came before the gap is kept, and the line is asked for what follows it.
+        if isMissingSome { reconnect() }
     }
 
     /// The host has sent everything it ever got, and this prompt isn't in it.

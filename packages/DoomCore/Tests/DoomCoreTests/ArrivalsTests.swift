@@ -24,6 +24,30 @@ import Testing
         #expect(problem is Problem)
     }
 
+    /// The person stops an answer between two pictures. What was there by then belongs to it.
+    @Test(.timeLimit(.minutes(1))) func leavingBetweenTwoPicturesLosesNothing() async throws {
+        let (taken, take) = AsyncStream<Void>.makeStream(), (added, add) = AsyncStream<Void>.makeStream()
+        let reader = Task {
+            var all: [Int] = []
+            let arrivals = Arrivals<Int> { arrivals in
+                arrivals.add([1])
+                for await _ in taken { break }
+                arrivals.add([2])
+                arrivals.add([3])
+                add.yield()
+                try await Task.sleep(for: .seconds(3600))
+            }
+            for try await batch in arrivals.every(.seconds(3600)) {
+                all += batch
+                take.yield()
+            }
+            return all
+        }
+        for await _ in added { break }
+        reader.cancel()
+        #expect(try await reader.value == [1, 2, 3])
+    }
+
     @Test(.timeLimit(.minutes(1))) func theWorkEndsWithTheReader() async throws {
         let (ended, end) = AsyncStream<Void>.makeStream()
         func readOnce() async throws -> Int? {

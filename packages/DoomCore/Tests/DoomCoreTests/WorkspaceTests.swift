@@ -213,7 +213,8 @@ import Testing
 
     /// A host with one thread. `drops` answers to a run get lost on the way back, although the run was started.
     private final class FakeHost: Sendable {
-        struct State { var journal: [String] = [], runs: [String] = [], posts = 0, exists = false, deleted = 0, answers = true, arrives = true }
+        /// The entry with the number `lost` is left out once, and the others come together.
+        struct State { var journal: [String] = [], lost = 0, runs: [String] = [], posts = 0, exists = false, deleted = 0, answers = true, arrives = true }
         let state = Shared(State())
 
         func add(_ entry: String) { state.withLock { $0.journal.append("{\"seq\":\($0.journal.count + 1),\"at\":1700000000000,\(entry)}") } }
@@ -229,7 +230,10 @@ import Testing
                     let after = Int(request.query["after"]!)!
                     return state.withLock { state in
                         guard state.exists else { return .json(["error": "There is no such thread."], status: 404) }
-                        return .events(state.journal.dropFirst(after) + [#"{"kind":"live","seq":\#(state.journal.count),"online":true}"#])
+                        defer { state.lost = 0 }
+                        let entries = state.journal.enumerated().dropFirst(after).filter { $0.offset + 1 != state.lost }.map(\.element)
+                        let events = entries + [#"{"kind":"live","seq":\#(state.journal.count),"online":true}"#]
+                        return .events(state.lost > 0 ? [events.joined(separator: "\n\ndata: ")] : events)
                     }
                 case ("POST", "runs"):
                     let run = request.json["id"].string!, prompt = request.json["prompt"].string!
@@ -393,6 +397,20 @@ import Testing
         for entry in [#""kind":"prompt","run":"other-01","text":"from the other""#, #""kind":"running","run":"other-01""#, #""kind":"text","text":"Yes.""#, #""kind":"finished""#] { host.add(entry) }
         try await until("it appears") { app.current.turns.count == 2 && !app.current.isRunning }
         #expect(app.current.turns[1].turn.prompt == "from the other" && app.current.turns[1].turn.answer == "Yes.")
+    }
+
+    /// The line is asked for what is missing. What came before that is on the screen and on the disk already.
+    @Test func aGapLosesNothing() async throws {
+        let host = FakeHost(), server = try await host.server()
+        var app = try launch()
+        try await pair(app, server)
+        for entry in [#""kind":"prompt","run":"run-00001","text":"first""#, #""kind":"running","run":"run-00001""#, #""kind":"text","text":"Complete.""#, #""kind":"finished""#, #""kind":"title","text":"Newer""#, #""kind":"title","text":"New""#] { host.add(entry) }
+        host.state.withLock { $0.exists = true; $0.lost = 5 }
+        app.current.follow()
+        try await until("everything arrived") { app.current.title == "New" }
+        #expect(app.current.turns.map(\.turn.answer) == ["Complete."] && !app.current.isRunning)
+        app = try launch()
+        #expect(app.current.turns.map(\.turn.answer) == ["Complete."])
     }
 
     /// Turns that are put in front of the running one move it, and what still arrives has to find it.
