@@ -27,6 +27,7 @@ type Grant struct {
 	Access       string `json:"access"`
 	Refresh      string `json:"refresh,omitempty"`
 	Until        int64  `json:"until,omitempty"` // seconds since 1970
+	Ends         string `json:"ends,omitempty"`  // where keys are given back
 }
 
 // Attempt is a sign-in that a person is busy with.
@@ -41,7 +42,7 @@ type Attempt struct {
 }
 
 // ErrSignIn means that only the person can go on.
-var ErrSignIn = errors.New("Sign in again.")
+const ErrSignIn = sentence("Sign in again.")
 
 var metadataIn = regexp.MustCompile(`(?i)\bresource_metadata="([^"]+)"`)
 var scopeIn = regexp.MustCompile(`(?i)\bscope="([^"]+)"`)
@@ -77,7 +78,7 @@ func Begin(ctx context.Context, client *http.Client, server, challenge, redirect
 		resource.Resource = server
 	}
 	if !covers(resource.Resource, at) {
-		return nil, errors.New("The server names another one to sign in for.")
+		return nil, sentence("The server names another one to sign in for.")
 	}
 
 	where, err := url.Parse(issuer)
@@ -87,7 +88,7 @@ func Begin(ctx context.Context, client *http.Client, server, challenge, redirect
 	var s struct {
 		Issuer                                         string
 		Authorization_Endpoint, Token_Endpoint         string
-		Registration_Endpoint                          string
+		Registration_Endpoint, Revocation_Endpoint     string
 		Code_Challenge_Methods_Supported               []string
 		Token_Endpoint_Auth_Methods_Supported          []string
 		Scopes_Supported                               []string
@@ -103,17 +104,17 @@ func Begin(ctx context.Context, client *http.Client, server, challenge, redirect
 	}
 	switch {
 	case !found:
-		return nil, errors.New("The server doesn’t say where to sign in.")
+		return nil, sentence("The server doesn’t say where to sign in.")
 	case strings.TrimSuffix(s.Issuer, "/") != strings.TrimSuffix(issuer, "/"):
-		return nil, errors.New("The sign-in page belongs to somebody else than the server says.")
+		return nil, sentence("The sign-in page belongs to somebody else than the server says.")
 	case !slices.Contains(s.Code_Challenge_Methods_Supported, "S256"):
-		return nil, errors.New("The server’s sign-in isn’t safe enough to use.")
+		return nil, sentence("The server’s sign-in isn’t safe enough to use.")
 	case s.Registration_Endpoint == "":
-		return nil, errors.New("The server doesn’t let new apps sign in. Use a key.")
+		return nil, sentence("The server doesn’t let new apps sign in. Use a key.")
 	}
 
 	a := &Attempt{State: random(), verifier: random(), issuer: s.Issuer, redirect: redirect, saysWhoItIs: s.Authorization_Response_Iss_Parameter_Supported}
-	a.grant = Grant{Token: s.Token_Endpoint, Resource: resource.Resource, Method: "client_secret_basic"}
+	a.grant = Grant{Token: s.Token_Endpoint, Resource: resource.Resource, Method: "client_secret_basic", Ends: s.Revocation_Endpoint}
 	if len(s.Token_Endpoint_Auth_Methods_Supported) > 0 {
 		for _, m := range []string{"none", "client_secret_post", "client_secret_basic"} {
 			if slices.Contains(s.Token_Endpoint_Auth_Methods_Supported, m) {
@@ -139,7 +140,7 @@ func Begin(ctx context.Context, client *http.Client, server, challenge, redirect
 	}
 	data, _ := json.Marshal(introduction)
 	if err := post(ctx, client, s.Registration_Endpoint, "application/json", data, nil, &us); err != nil || us.Client_ID == "" {
-		return nil, errors.New("The server didn’t let doomspeed in. Use a key.")
+		return nil, sentence("The server didn’t let doomspeed in. Use a key.")
 	}
 	a.grant.ClientID, a.grant.ClientSecret = us.Client_ID, us.Client_Secret
 	if us.Token_Endpoint_Auth_Method != "" {
@@ -148,7 +149,7 @@ func Begin(ctx context.Context, client *http.Client, server, challenge, redirect
 
 	page, err := url.Parse(s.Authorization_Endpoint)
 	if err != nil || page.Scheme != "https" && at.Scheme == "https" {
-		return nil, errors.New("The server doesn’t say where to sign in.")
+		return nil, sentence("The server doesn’t say where to sign in.")
 	}
 	sum := sha256.Sum256([]byte(a.verifier))
 	q := page.Query()
@@ -178,7 +179,7 @@ func covers(resource string, server *url.URL) bool {
 // Finish trades the code from the page for a key. Issuer is who the answer says it is from.
 func (a *Attempt) Finish(ctx context.Context, client *http.Client, code, issuer string) (*Grant, error) {
 	if issuer != a.issuer && (issuer != "" || a.saysWhoItIs) {
-		return nil, errors.New("The answer came from another server than the one that was asked.")
+		return nil, sentence("The answer came from another server than the one that was asked.")
 	}
 	return a.grant.ask(ctx, client, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {a.redirect}, "code_verifier": {a.verifier}})
 }
@@ -194,8 +195,21 @@ func (g Grant) Renew(ctx context.Context, client *http.Client) (*Grant, error) {
 // IsOld says whether the key is over, or is about to be.
 func (g Grant) IsOld() bool { return g.Until > 0 && time.Now().Unix() > g.Until-60 }
 
-func (g Grant) ask(ctx context.Context, client *http.Client, form url.Values) (*Grant, error) {
-	form.Set("resource", g.Resource)
+// Revoke gives the keys back, where a server takes them.
+func (g Grant) Revoke(ctx context.Context, client *http.Client) error {
+	if g.Ends == "" {
+		return nil
+	}
+	form := url.Values{"token": {g.Access}}
+	if g.Refresh != "" {
+		form = url.Values{"token": {g.Refresh}, "token_type_hint": {"refresh_token"}} // the other one ends with it
+	}
+	header := g.prove(form)
+	return post(ctx, client, g.Ends, "application/x-www-form-urlencoded", []byte(form.Encode()), header, nil)
+}
+
+// prove adds who is asking.
+func (g Grant) prove(form url.Values) http.Header {
 	header := http.Header{}
 	switch g.Method {
 	case "client_secret_basic":
@@ -207,10 +221,16 @@ func (g Grant) ask(ctx context.Context, client *http.Client, form url.Values) (*
 	default:
 		form.Set("client_id", g.ClientID)
 	}
+	return header
+}
+
+func (g Grant) ask(ctx context.Context, client *http.Client, form url.Values) (*Grant, error) {
+	form.Set("resource", g.Resource)
 	var key struct {
 		Access_Token, Token_Type, Refresh_Token string
 		Expires_In                              json.Number
 	}
+	header := g.prove(form)
 	err := post(ctx, client, g.Token, "application/x-www-form-urlencoded", []byte(form.Encode()), header, &key)
 	var s status
 	if errors.As(err, &s) && s >= 400 && s < 500 && s != http.StatusTooManyRequests {
@@ -282,6 +302,9 @@ func decode(reply *http.Response, into any) error {
 	defer reply.Body.Close()
 	if reply.StatusCode >= 300 {
 		return status(reply.StatusCode)
+	}
+	if into == nil {
+		return nil
 	}
 	return json.NewDecoder(io.LimitReader(reply.Body, 1<<20)).Decode(into)
 }

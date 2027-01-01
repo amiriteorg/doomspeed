@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -104,11 +105,11 @@ func (c *Coordinator) Handler() http.Handler {
 	}))
 	phone("POST /v1/sessions/{id}/cancel", answering(func(r *http.Request) (any, error) { return nil, c.cancel(r.PathValue("id")) }))
 	phone("POST /v1/sessions/{id}/answer", answering(func(r *http.Request) (any, error) {
-		var in struct{ Request, Option string }
+		var in struct{ Request, Option, Secret string }
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		return nil, c.answer(r.PathValue("id"), in.Request, in.Option)
+		return nil, c.answer(r.PathValue("id"), in.Request, in.Option, in.Secret)
 	}))
 	phone("PATCH /v1/sessions/{id}", answering(func(r *http.Request) (any, error) {
 		var in struct{ Model, Access, Title string }
@@ -118,6 +119,54 @@ func (c *Coordinator) Handler() http.Handler {
 		return nil, c.adjust(r.PathValue("id"), in.Model, in.Access, in.Title)
 	}))
 	phone("GET /v1/sessions/{id}/events", c.events)
+
+	phone("GET /v1/vault", answering(func(*http.Request) (any, error) { return c.vault.view(), nil }))
+	phone("DELETE /v1/vault", answering(func(*http.Request) (any, error) { return nil, c.vault.erase() }))
+	phone("PUT /v1/vault/secrets/{name}", answering(func(r *http.Request) (any, error) {
+		var in struct {
+			Value string
+			Hosts []string
+		}
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, c.vault.keep(r.PathValue("name"), in.Value, in.Hosts)
+	}))
+	phone("DELETE /v1/vault/secrets/{name}", answering(func(r *http.Request) (any, error) { return nil, c.vault.forget(r.PathValue("name")) }))
+	phone("PUT /v1/connectors/{name}", waiting(func(r *http.Request) (any, error) {
+		var in struct{ Title, URL, Ask, Header, Key string }
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.vault.add(r.Context(), connector{Name: r.PathValue("name"), Title: in.Title, URL: in.URL, Ask: in.Ask, Header: in.Header, Key: in.Key})
+	}))
+	phone("PATCH /v1/connectors/{name}", waiting(func(r *http.Request) (any, error) {
+		var in adjustment
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.vault.adjust(r.Context(), r.PathValue("name"), in)
+	}))
+	phone("DELETE /v1/connectors/{name}", answering(func(r *http.Request) (any, error) { return nil, c.vault.drop(r.PathValue("name")) }))
+	phone("POST /v1/connectors/{name}/signin", waiting(func(r *http.Request) (any, error) {
+		var in struct{ Address string }
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		page, err := c.vault.signIn(r.Context(), r.PathValue("name"), in.Address)
+		return map[string]string{"page": page}, err
+	}))
+	// The provider's page sends the phone's browser here, which has no token. What counts is the state that it brings back.
+	m.HandleFunc("GET /v1/connectors/callback", func(w http.ResponseWriter, r *http.Request) {
+		name, err := c.vault.signedIn(r.Context(), r.URL.Query())
+		back := url.Values{"name": {name}}
+		if err != nil {
+			back.Set("problem", explain(err))
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		http.Redirect(w, r, "doomspeed://connector?"+back.Encode(), http.StatusFound)
+	})
 
 	worker := func(pattern string, handler http.HandlerFunc) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +199,7 @@ func (c *Coordinator) Handler() http.Handler {
 		}
 		return nil, nil
 	}))
+	worker("POST /v1/worker/tools/{id}", c.serveTools)
 	worker("POST /v1/worker/signins/{id}", answering(func(r *http.Request) (any, error) {
 		var state wire.SignIn
 		if err := body(r, &state); err != nil {

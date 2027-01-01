@@ -74,7 +74,7 @@ func (s *secure) RoundTrip(r *http.Request) (*http.Response, error) {
 func Address(text string, anywhere bool) (string, error) {
 	u, err := url.Parse(text)
 	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && !(anywhere && u.Scheme == "http")) {
-		return "", errors.New("The address must look like https://example.com/mcp.")
+		return "", sentence("The address must look like https://example.com/mcp.")
 	}
 	return u.String(), nil
 }

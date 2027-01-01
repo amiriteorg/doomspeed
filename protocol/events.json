@@ -16,6 +16,7 @@
   {"kind": "tool", "tool": {"id": "t2", "kind": "edit", "title": "/a.txt", "status": "done", "changes": [{"path": "/a.txt", "lines": [{"kind": "same", "text": "one"}, {"kind": "removed", "text": "two"}, {"kind": "added", "text": ""}]}]}},
   {"kind": "plan", "plan": [{"text": "Look", "status": "done"}, {"text": "Fix", "status": "active"}, {"text": "Test", "status": "pending"}]},
   {"kind": "request", "request": {"id": "7", "title": "Run this command?", "subject": "rm -rf build", "kind": "run", "options": [{"id": "yes", "label": "Allow once", "role": "allow"}, {"id": "always", "label": "Always allow", "role": "allowAlways"}, {"id": "no", "label": "Reject", "role": "deny"}, {"id": "red", "label": "Red", "detail": "Warm", "role": "choice"}]}},
+  {"kind": "request", "request": {"id": "tool:1", "title": "Save STRIPE_KEY?", "subject": "To list the invoices.", "kind": "secret", "options": [{"id": "save", "label": "Save", "role": "allow"}, {"id": "deny", "label": "Not now", "role": "deny"}], "secret": {"name": "STRIPE_KEY", "hosts": ["api.stripe.com"], "replaces": true}}},
   {"kind": "answered", "id": "7", "text": "yes"},
   {"kind": "requestClosed", "id": "7"},
   {"kind": "notice", "text": "The provider is busy. Trying again."},

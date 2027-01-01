@@ -22,6 +22,8 @@ type meta struct {
 	Created int64  `json:"created"`
 	Updated int64  `json:"updated"`
 	Run     string `json:"run,omitempty"`
+	// Allowed is what the owner said "Always allow" to, hashed.
+	Allowed []string `json:"allowed,omitempty"`
 	// Size is how much of the journal this file knows of.
 	Size int64 `json:"size"`
 	// Deleted is written down before the files go, so that a deletion that was interrupted is finished later.
@@ -39,6 +41,7 @@ type session struct {
 	size    int64
 	runs    map[string]bool
 	waiting []wire.Request
+	asked   map[string]*asked // those of them that were asked here
 	// The last event that was accepted from a worker.
 	boot string
 	n    uint64
@@ -47,7 +50,7 @@ type session struct {
 }
 
 func newSession(path string, m meta) *session {
-	return &session{path: path, meta: m, runs: map[string]bool{}, changed: make(chan struct{})}
+	return &session{path: path, meta: m, runs: map[string]bool{}, asked: map[string]*asked{}, changed: make(chan struct{})}
 }
 
 var errUnknown = refuse(http.StatusNotFound, "This host doesn’t know this thread.")

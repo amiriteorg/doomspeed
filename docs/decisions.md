@@ -3,6 +3,28 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## Agents use tools through the coordinator, and never see a key
+
+1 January 2027. An agent gets one MCP server, which is the coordinator. Behind it are the owner's connectors and the vault.
+
+- **Keys stay where they are.** An agent runs whatever it finds in a project, so what it knows, somebody else may know
+  tomorrow. It gets an address that is good for one thread, and only while a run is going on. The same holds for secrets: an
+  agent writes a name, and the coordinator puts the value in on the way to the host that the secret is for.
+- **The coordinator asks, not the agent.** Each agent has its own idea of when to ask, and one of them asked nobody. Now the
+  question is asked where the key is. By default that is before every tool that its server doesn't mark as only reading.
+- **One server instead of one for each connector.** An agent has one line to open, a connector that is added reaches all
+  agents, and the worker needs no new address in its firewall.
+- **The coordinator only reaches public addresses, with encryption.** It looks at the address after the name was looked up,
+  because it stands in a private network with things that trust their neighbours. It follows no redirect with a key.
+- **The file is encrypted** (AES-256-GCM, with a key that follows from `DOOMSPEED_KEY`), so that a copy of the disk is worth
+  nothing. Whoever controls the running coordinator can use what is in it. Another `DOOMSPEED_KEY` can't open it.
+
+Not chosen: keys in an agent's environment or in its own settings, which every program that it starts can read. An MCP
+library: what is needed of the protocol is a few hundred lines.
+
+Claude Code stops waiting for a tool after 60 seconds, and with a stream that only shows life after 300. A time limit in its
+settings changes that (tried for 400 seconds with version 2.1.358). Codex has one of its own.
+
 ## The first worker is a sandbox of hostile
 
 1 January 2027. It is a virtual machine that keeps its files, which is what

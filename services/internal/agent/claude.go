@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 
@@ -12,6 +13,8 @@ import (
 type claude struct {
 	launch        Launch
 	model, access string
+	toolbox       string // the address of our tools
+	settings      string // the file that says where the tools are
 	emit          Emit
 	p             *process
 
@@ -53,6 +56,15 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 	}
 	if resume != "" {
 		args = append(args, "--resume", resume)
+	}
+	if c.toolbox != "" {
+		// Everybody on a computer can read what a program was started with, so the address isn't there.
+		file, err := writePrivate(object{"mcpServers": object{server: object{"type": "http", "url": c.toolbox, "timeout": patience}}})
+		if err != nil {
+			return wire.Info{}, err
+		}
+		c.settings = file
+		args = append(args, "--mcp-config", file, "--allowedTools", "mcp__"+server)
 	}
 	ready := make(chan error, 1)
 	c.ready, c.pending, c.tools = ready, map[string]*claudeRequest{}, map[string]string{}
@@ -109,6 +121,9 @@ func (c *claude) SetAccess(access string) {
 func (c *claude) Close() {
 	if c.p != nil {
 		c.p.stop()
+	}
+	if c.settings != "" {
+		_ = os.Remove(c.settings)
 	}
 }
 
@@ -462,7 +477,7 @@ func claudeTool(name string, input J) wire.Tool {
 	}
 	// "mcp__github__create_issue" reads better as "github: create_issue".
 	if parts := strings.SplitN(name, "__", 3); len(parts) == 3 && parts[0] == "mcp" {
-		name = parts[1] + ": " + parts[2]
+		name = toolTitle(parts[1], parts[2])
 	}
 	return wire.Tool{Kind: "other", Title: name}
 }

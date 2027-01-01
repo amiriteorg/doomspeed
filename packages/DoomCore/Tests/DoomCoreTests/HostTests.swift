@@ -64,6 +64,16 @@ import Testing
             #expect(Pairing(link: URL(string: bad)!) == nil, "\(bad)")
         }
     }
+
+    @Test func connectors() {
+        #expect(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=linear")!)?.problem == nil)
+        #expect(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=linear&problem=It+wasn%E2%80%99t%20allowed.")!)?.problem == "It wasn’t allowed.")
+        #expect(ConnectorAnswer(link: URL(string: "https://connector?name=linear")!) == nil)
+        for (title, name) in ["Linear": "linear-2", "My Wiki 2": "my-wiki-2", "Büro": "buro", "1Password": "t-1password", "工具": "tools", "Vault": "vault-2", String(repeating: "a", count: 90): String(repeating: "a", count: 24)] {
+            #expect(Connector.name(for: title, besides: ["linear"]) == name)
+        }
+        #expect(Connector.known.allSatisfy { $0.address.scheme == "https" && Connector.name(for: $0.id, besides: []) == $0.id })
+    }
 }
 
 #if os(macOS)
@@ -120,6 +130,30 @@ import Testing
         #expect(state.run == nil && state.folder == "project" && state.seq >= thread.info.synced)
         try await host.removeDevice(device)
         await #expect(throws: Problem.self) { try await host.fleet() }
+    }
+
+    @MainActor @Test func theVault() async throws {
+        let server = try await Server.start()
+        defer { server.stop() }
+        let connections = Connections(secrets: SecretsInMemory(), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let host = try await connections.pair(Pairing(address: server.url, key: server.key))
+
+        try await connections.keep("sk-1", as: "STRIPE_KEY", for: ["API.stripe.com"], on: host)
+        #expect(connections.vaults[host.id]?.secrets.map(\.hosts) == [["api.stripe.com"]])
+        await #expect(throws: Problem.self) { try await connections.keep("sk-1", as: "STRIPE_KEY", for: ["*.stripe.com"], on: host) }
+        await #expect(throws: Problem.self) { try await connections.keep("sk-1", as: "not a name", for: ["api.stripe.com"], on: host) }
+
+        // The host doesn't go looking in its own network.
+        let inside = try await connections.connect("At home", at: "https://127.0.0.1/mcp", key: "k", on: host)
+        #expect(inside.name == "at-home" && inside.state == .failed && inside.text == "That address is inside a private network." && inside.key == .key)
+        await #expect(throws: Problem.self) { try await connections.connect("Plain", at: "http://example.com/mcp", on: host) }
+        let changed = try await connections.change(inside, ask: .always, isOn: false, on: host)
+        #expect(changed.ask == .always && !changed.isOn && connections.vaults[host.id]?.connectors == [changed])
+
+        try await connections.disconnect(changed, on: host)
+        try await connections.forget(secret: "STRIPE_KEY", on: host)
+        try await connections.refreshVault(of: host)
+        #expect(connections.vaults[host.id] == Vault())
     }
 }
 

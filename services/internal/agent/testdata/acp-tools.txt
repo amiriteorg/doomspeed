@@ -1,0 +1,4 @@
+<INIT "method":"initialize"
+> {"id":$INIT,"result":{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":true}}}}
+<NEW "mcpServers":[{"headers":[],"name":"doomspeed","type":"http","url":"http://127.0.0.1:1/ticket"}]
+> {"id":$NEW,"result":{"sessionId":"s1"}}

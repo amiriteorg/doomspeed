@@ -2,8 +2,8 @@
 
 How the app, the coordinator and the workers talk. Everything is JSON over HTTPS. Streams are
 [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) with one JSON value per event.
-`services/internal/wire` has every type with its fields, and `events.json` an example of every event. The Go and Swift
-tests both read that file, so neither side can change an event alone.
+`services/internal/wire` has every type with its fields, `events.json` an example of every event, and `vault.json` one of
+what a phone sees of the vault. The Go and Swift tests both read these files, so neither side can change one alone.
 
 This is version 1. A field may be added. Readers leave out what they don't know. Everything else is a new version.
 
@@ -21,12 +21,19 @@ This is version 1. A field may be added. Readers leave out what they don't know.
 | `DELETE /v1/sessions/{id}` | Stops the agent and removes the thread. |
 | `POST /v1/sessions/{id}/runs` `{id, prompt, model, access}` | Starts a run with the model and access that the phone shows. The same id never starts a second one, so it is safe to repeat. |
 | `POST /v1/sessions/{id}/cancel` | Stops the run. |
-| `POST /v1/sessions/{id}/answer` `{request, option}` | Answers one approval or question, once. |
+| `POST /v1/sessions/{id}/answer` `{request, option, secret}` | Answers one approval or question, once. `secret` is what was typed if the request has one. It goes into the vault, and not into the journal. |
 | `GET /v1/sessions/{id}/events?after=N` | Everything after entry `N`, then what follows, as it happens. |
 | `GET`, `POST /v1/workers/{name}/folders?path=` | Lists folders, or makes one. |
 | `GET /v1/workers/{name}/accounts` | Which agents are signed in. |
 | `POST`, `DELETE /v1/workers/{name}/accounts/{agent}` | Starts the agent's own sign-in, or signs out. |
 | `GET`, `POST`, `DELETE /v1/signins/{id}` | Follows a sign-in, gives it the code from the provider's page, or ends it. |
+| `GET /v1/vault` | The connectors and secrets, with everything except their values and addresses. |
+| `PUT /v1/vault/secrets/{name}` `{value, hosts}`, `DELETE` | Saves or removes a secret. Other hosts need the value again. |
+| `PUT /v1/connectors/{name}` `{title, url, ask, header, key}` | Adds an MCP server, or replaces one with all that belonged to it, and asks it for its tools. |
+| `PATCH /v1/connectors/{name}` `{title, ask, off, header, key}` | Changes what is given. Asks again if it has a new key or didn’t work. |
+| `DELETE /v1/connectors/{name}` | Removes it with its key, and ends its sign-in with the provider. |
+| `POST /v1/connectors/{name}/signin` `{address}` | Answers with the provider's page. `address` is where the phone finds this host. The page ends at `doomspeed://connector?name=…`, with `problem` if it didn't work. |
+| `DELETE /v1/vault` | Erases all of it. The only thing that works when it is `locked`, which means that it was made with another host key. |
 | `GET /v1/devices`, `DELETE /v1/devices/{id}` | Paired phones. A removed one is cut off within seconds. |
 
 Errors have a status and `{"error": "a sentence for people"}`.
@@ -47,3 +54,17 @@ or `failed`. If a worker restarts during a run, the run fails and says that its 
 `POST /v1/worker/connect` with a `Hello` answers with a stream of `Command`s. `POST /v1/worker/events` sends events in
 batches. Their numbers grow for as long as the worker's process lives (`boot`), and the next batch waits until the last
 one is confirmed. A batch that arrives twice is written once.
+
+### Tools
+
+`POST /v1/worker/tools/{thread}?worker=<name>` is an [MCP](https://modelcontextprotocol.io) server for the agent of that
+thread. It speaks the streamable HTTP of version 2025-11-25 without a session and without a stream of its own. The worker
+gives each agent an address on its own computer and passes what arrives there on, with its token. `tools` in a `Session`
+changes when the tools do. An agent that is idle then is started again and goes on where it was.
+
+- A tool of a connector is called `<connector>_<tool>`. The coordinator asks the owner, adds the key and passes the call on.
+  It does that once: if the line breaks, the agent is told that the result is unknown.
+- `vault_list`, `vault_ask` and `vault_request` are the coordinator's own. An agent writes `{{NAME}}` where a secret belongs.
+- Questions that the coordinator asks have an `id` that begins with `tool:`. They are entries like any other, and their
+  answers don't go to the worker.
+- Nothing works outside a run.

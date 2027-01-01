@@ -13,9 +13,10 @@ import (
 
 // codex is Codex, over its app-server protocol.
 type codex struct {
-	launch Launch
-	emit   Emit
-	rpc    *rpc
+	launch  Launch
+	toolbox string // the address of our tools
+	emit    Emit
+	rpc     *rpc
 
 	mu            sync.Mutex
 	model, access string
@@ -83,6 +84,9 @@ func (c *codex) Start(resume string) (wire.Info, error) {
 	params := object{"cwd": c.launch.Dir, "approvalPolicy": approval, "sandbox": sandbox}
 	if c.model != "" {
 		params["model"] = c.model
+	}
+	if c.toolbox != "" {
+		params["config"] = object{"mcp_servers": object{server: object{"url": c.toolbox, "tool_timeout_sec": patience / 1000, "default_tools_approval_mode": "approve"}}}
 	}
 	method := "thread/start"
 	if resume != "" {
@@ -298,7 +302,7 @@ func (c *codex) item(item J, over bool) {
 		t.Title = strings.Join(paths, ", ")
 	case "mcpToolCall":
 		output := first(item.at("error", "message").str(), texts(item.at("result", "content")))
-		t.Kind, t.Title, t.Output = "other", item.at("server").str()+": "+item.at("tool").str(), &output
+		t.Kind, t.Title, t.Output = "other", toolTitle(item.at("server").str(), item.at("tool").str()), &output
 	case "webSearch":
 		t.Kind, t.Title = "web", item.at("query").str()
 	case "collabAgentToolCall":

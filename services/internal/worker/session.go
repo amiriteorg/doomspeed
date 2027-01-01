@@ -24,6 +24,8 @@ type session struct {
 	resumes bool
 	used    time.Time
 	closed  bool
+	spoke   bool   // the agent was told something
+	tools   string // what spec.Tools was when the agent was started
 
 	run       string
 	sent      bool // the agent has the prompt
@@ -58,8 +60,9 @@ func (s *session) prepare() chan struct{} {
 		return s.opening
 	}
 	ready := make(chan struct{})
-	s.opening, s.failure = ready, ""
+	s.opening, s.failure, s.spoke = ready, "", false
 	spec := s.spec
+	s.tools = spec.Tools
 	s.emit(wire.Event{Kind: wire.Starting})
 	go func() {
 		defer close(ready)
@@ -108,7 +111,13 @@ func (s *session) open(spec wire.Session) (agent.Session, wire.Info, error) {
 			continue
 		}
 		var a agent.Session
-		a, err = d.Open(dir, spec.Model, spec.Access, func(e wire.Event) { s.receive(a, e) })
+		tools := ""
+		if spec.Tools != "" {
+			if tools, err = s.worker.tools.address(spec.ID); err != nil {
+				return nil, wire.Info{}, err
+			}
+		}
+		a, err = d.Open(dir, spec.Model, spec.Access, tools, func(e wire.Event) { s.receive(a, e) })
 		if err != nil {
 			return nil, wire.Info{}, err
 		}
@@ -235,7 +244,7 @@ func (s *session) start(run, prompt string) {
 				end.Text = "The agent stopped before it could start."
 			}
 		default:
-			s.sent = true
+			s.sent, s.spoke = true, true
 			a := s.s
 			s.mu.Unlock()
 			a.Send(prompt)
@@ -298,6 +307,7 @@ func (s *session) setAccess(access string) {
 }
 
 func (s *session) close() {
+	s.worker.tools.forget(s.spec.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
@@ -306,10 +316,22 @@ func (s *session) close() {
 	}
 }
 
+// setTools ends an idle agent that was started with other tools than there are now. The next one goes on where it was.
+func (s *session) setTools(version string) {
+	s.mu.Lock()
+	s.spec.Tools = version
+	isOld := s.tools != version
+	s.mu.Unlock()
+	if isOld {
+		s.closeIfIdle(0)
+	}
+}
+
 func (s *session) closeIfIdle(after time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.s == nil || s.run != "" || !s.resumes || s.spec.Resume == "" || time.Since(s.used) < after {
+	goesOn := s.resumes && s.spec.Resume != "" || !s.spoke
+	if s.s == nil || s.run != "" || !goesOn || time.Since(s.used) < after {
 		return
 	}
 	a := s.s

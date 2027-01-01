@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -361,6 +362,49 @@ func TestReadingAccounts(t *testing.T) {
 	} {
 		equal(t, c.agent, accounts[c.agent].understand(c.agent, c.output, c.ok), c.want)
 	}
+}
+
+// Each kind of agent is told in its own way where its tools are, and not to ask about them itself.
+func TestAgentsFindTheirTools(t *testing.T) {
+	const address = "http://127.0.0.1:1/ticket"
+	for name, c := range map[string]struct {
+		script string
+		open   func(Launch, Emit) Session
+	}{
+		"codex": {"codex-tools.txt", func(l Launch, e Emit) Session { return &codex{launch: l, toolbox: address, emit: e} }},
+		"acp":   {"acp-tools.txt", func(l Launch, e Emit) Session { return &acpSession{launch: l, toolbox: address, emit: e} }},
+	} {
+		t.Run(name, func(t *testing.T) { start(t, c.open(fake(t, c.script), (&log{t: t}).emit), "") })
+	}
+
+	s := &claude{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `
+		while [ "$1" != --mcp-config ]; do shift; done; cp "$2" settings; ls -l "$2" | cut -c1-10 >mode; echo "$3 $4" >allowed
+		echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, "sh"}, Dir: t.TempDir()}, toolbox: address, emit: (&log{t: t}).emit}
+	start(t, s, "")
+	for file, want := range map[string]string{
+		"settings": `{"mcpServers":{"doomspeed":{"timeout":86400000,"type":"http","url":"` + address + `"}}}`, "mode": "-rw-------\n", "allowed": "--allowedTools mcp__doomspeed\n",
+	} {
+		got, err := os.ReadFile(filepath.Join(s.launch.Dir, file))
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %s %v", file, got, err)
+		}
+	}
+	s.Close()
+	if _, err := os.Stat(s.settings); err == nil {
+		t.Error("the address is still on the disk")
+	}
+
+	for given, want := range map[string]string{"": "127.0.0.1,localhost", "a.example": "a.example,127.0.0.1", "127.0.0.1,b": "127.0.0.1,b"} {
+		env := direct([]string{"HTTPS_PROXY=x", "NO_PROXY=" + given})
+		if given == "" {
+			env = direct(nil)
+		}
+		if !slices.Contains(env, "NO_PROXY="+want) {
+			t.Errorf("%q: %v", given, env)
+		}
+	}
+	equal(t, "title", claudeTool("mcp__doomspeed__linear_create_issue", J{}).Title, "linear: create_issue")
+	equal(t, "title", claudeTool("mcp__github__create_issue", J{}).Title, "github: create_issue")
 }
 
 func TestEnvironmentKeepsKeysFromAgents(t *testing.T) {

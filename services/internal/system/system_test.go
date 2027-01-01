@@ -55,7 +55,7 @@ func playAgent() {
 		update(object{"sessionUpdate": "agent_message_chunk", "content": object{"type": "text", "text": s}})
 	}
 	var prompt any
-	session := "new"
+	session, tools := "new", ""
 	end := func(reason string) {
 		say(object{"jsonrpc": "2.0", "id": prompt, "result": object{"stopReason": reason}})
 		prompt = nil
@@ -69,16 +69,20 @@ func playAgent() {
 			ID     any
 			Method string
 			Params struct {
-				SessionID string `json:"sessionId"`
-				Cwd       string
-				Prompt    []struct{ Text string }
+				SessionID  string `json:"sessionId"`
+				Cwd        string
+				Prompt     []struct{ Text string }
+				McpServers []struct{ URL string }
 			}
 			Result struct{ Outcome struct{ OptionID string } }
 		}
 		_ = json.Unmarshal(line, &m)
+		if len(m.Params.McpServers) > 0 {
+			tools = m.Params.McpServers[0].URL
+		}
 		switch m.Method {
 		case "initialize":
-			say(object{"jsonrpc": "2.0", "id": m.ID, "result": object{"protocolVersion": 1, "agentCapabilities": object{"loadSession": true}}})
+			say(object{"jsonrpc": "2.0", "id": m.ID, "result": object{"protocolVersion": 1, "agentCapabilities": object{"loadSession": true, "mcpCapabilities": object{"http": true}}}})
 		case "session/new":
 			if _, err := os.Stat("refuse"); err == nil {
 				say(object{"jsonrpc": "2.0", "id": m.ID, "error": object{"code": -32000, "message": "Sign in first."}})
@@ -118,6 +122,20 @@ func playAgent() {
 					"toolCall": object{"toolCallId": "t", "title": rest, "kind": "execute"},
 					"options":  []object{{"optionId": "yes", "name": "Allow once", "kind": "allow_once"}, {"optionId": "no", "name": "Reject", "kind": "reject_once"}},
 				}})
+			case "tools":
+				text(useTool(tools, "tools/list", object{}))
+				end("end_turn")
+			case "where":
+				text(tools)
+				end("end_turn")
+			case "tool": // and its arguments. It is used while other messages are read, as real agents do.
+				name, arguments, _ := strings.Cut(rest, " ")
+				id := prompt
+				go func() {
+					answer := useTool(tools, "tools/call", object{"name": name, "arguments": json.RawMessage(arguments)})
+					text(answer)
+					say(object{"jsonrpc": "2.0", "id": id, "result": object{"stopReason": "end_turn"}})
+				}()
 			case "env":
 				text(os.Getenv(rest))
 				end("end_turn")
@@ -203,7 +221,7 @@ func newHost(t *testing.T) *host {
 }
 
 func (h *host) boot() {
-	c, err := coordinator.New(coordinator.Config{Data: h.data, OwnerKey: ownerKey, WorkerToken: workerToken})
+	c, err := coordinator.New(coordinator.Config{Data: h.data, OwnerKey: ownerKey, WorkerToken: workerToken, Anywhere: true})
 	if err != nil {
 		h.t.Fatal(err)
 	}

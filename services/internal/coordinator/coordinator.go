@@ -27,11 +27,14 @@ type Config struct {
 	WorkerToken string // connects a worker
 	// Heartbeat is how often something is sent on an open stream. 15 s when it isn't set.
 	Heartbeat time.Duration
+	// Anywhere lets connectors be at private addresses and without encryption. Only tests need that.
+	Anywhere bool
 }
 
 type Coordinator struct {
 	config  Config
 	devices *devices
+	vault   *vault
 	command atomic.Uint64
 
 	// Whoever holds a session's lock may take this one, never the other way around.
@@ -62,7 +65,14 @@ func New(config Config) (*Coordinator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("devices.json: %w", err)
 	}
-	c := &Coordinator{config: config, devices: d, sessions: map[string]*session{}, workers: map[string]*worker{}, replies: map[string]chan json.RawMessage{}, signIns: map[string]*signIn{}}
+	v, err := openVault(filepath.Join(config.Data, "vault.json"), config.OwnerKey, config.Anywhere)
+	if err != nil {
+		return nil, fmt.Errorf("vault.json: %w", err)
+	}
+	if v.locked {
+		slog.Error("the vault was made with another DOOMSPEED_KEY. Agents have no tools until it is erased in the app or the old key is back")
+	}
+	c := &Coordinator{config: config, devices: d, vault: v, sessions: map[string]*session{}, workers: map[string]*worker{}, replies: map[string]chan json.RawMessage{}, signIns: map[string]*signIn{}}
 	// Workers remember the last number, also across a restart of this process.
 	c.command.Store(uint64(time.Now().UnixMicro()))
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
@@ -88,6 +98,9 @@ func New(config Config) (*Coordinator, error) {
 		if m.Run != "" || s.isNewer() {
 			// A run has to be known when its worker comes back.
 			if err := s.load(); err != nil {
+				return nil, err
+			}
+			if err := s.closeOld(); err != nil {
 				return nil, err
 			}
 		}
@@ -185,6 +198,7 @@ func (c *Coordinator) known(name string) *worker {
 // that nothing was written down for. s.mu is held.
 func (c *Coordinator) tell(s *session, record func() error, commands ...wire.Command) error {
 	w, spec := c.known(s.meta.Worker), s.meta.Session
+	spec.Tools = c.vault.offered().version
 	var held []*outgoing
 	var err error
 	for _, command := range commands {
@@ -232,7 +246,7 @@ func (c *Coordinator) open(spec wire.Session) (wire.SessionState, error) {
 			return wire.SessionState{}, refuse(http.StatusNotFound, "That agent isn’t on this worker.")
 		}
 		// Only the agent itself can name its session.
-		spec.Resume = ""
+		spec.Resume, spec.Tools = "", ""
 		s = newSession(filepath.Join(c.config.Data, "sessions", spec.ID), meta{Session: spec, Created: time.Now().UnixMilli()})
 		if err := s.save(); err != nil {
 			c.mu.Unlock()
@@ -354,7 +368,8 @@ func (c *Coordinator) cancel(id string) error {
 	})
 }
 
-func (c *Coordinator) answer(id, request, option string) error {
+// answer passes on what the owner chose. Secret is what they typed, and goes nowhere but into the vault.
+func (c *Coordinator) answer(id, request, option, secret string) error {
 	return c.change(id, func(s *session) error {
 		for _, r := range s.waiting {
 			if r.ID != request {
@@ -362,6 +377,9 @@ func (c *Coordinator) answer(id, request, option string) error {
 			}
 			for _, o := range r.Options {
 				if o.ID == option {
+					if strings.HasPrefix(request, ours) {
+						return s.decide(r, option, secret)
+					}
 					decide := func() error {
 						return s.append(wire.Entry{Event: wire.Event{Kind: wire.Answered, ID: request, Text: option}})
 					}
@@ -595,7 +613,11 @@ func (c *Coordinator) acceptFor(id string, b wire.Batch, events []wire.WorkerEve
 		case wire.Prompt, wire.Answered:
 			continue // only a phone can say these
 		case wire.RequestKind:
-			if e.Event.Request == nil {
+			if e.Event.Request == nil || strings.HasPrefix(e.Event.Request.ID, ours) {
+				continue
+			}
+		case wire.RequestClosed:
+			if strings.HasPrefix(e.Event.ID, ours) {
 				continue
 			}
 		case wire.Ready, wire.InfoChanged, wire.Title:

@@ -60,7 +60,12 @@ type Fault struct {
 func (f *Fault) Error() string { return f.Message }
 
 // ErrUnknown is a line that ended after the request was sent and before its answer came.
-var ErrUnknown = errors.New("The connection ended before the answer came. Whether it was done is unknown.")
+const ErrUnknown = sentence("The connection ended before the answer came. Whether it was done is unknown.")
+
+// sentence is an error that people can read as it is.
+type sentence string
+
+func (s sentence) Error() string { return string(s) }
 
 type status int
 
@@ -263,10 +268,16 @@ func answer(body io.Reader, kind string, id int64) (json.RawMessage, error) {
 // Explain says what went wrong in words for people.
 func Explain(err error) string {
 	var refused *Refused
+	var fault *Fault
+	var words sentence
 	var s status
 	switch {
 	case err == nil:
 		return ""
+	case errors.As(err, &words):
+		return string(words)
+	case errors.As(err, &fault):
+		return fault.Message
 	case errors.As(err, &refused):
 		return "It doesn’t accept this key."
 	case errors.Is(err, errInside):
