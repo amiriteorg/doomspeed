@@ -21,7 +21,8 @@ the simulator loads the system's libraries anew each time (31 December 2026). Me
 Speed.
 
 The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
-through a thread in which an agent answered in several parts.
+through a thread in which an agent answered in several parts. Open one that ends with a long table ten times: one picture
+can be right by chance. Flick up in it, and look whether each picture goes on where the last one stopped.
 
 A test that fails before the fix proves something only if it fails for the reason that you fixed. Run the finished test
 against the old code once more.

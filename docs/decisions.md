@@ -3,6 +3,24 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## A thread builds the rows near the screen, and no lazy stack
+
+1 January 2027. A lazy stack guesses how high the rows are that it hasn't built. With a table of 120 rows at the end, it
+opened the thread somewhere else in 6 of 7 tries. Now about one screen of rows is built from the end upwards, exactly, and
+more when somebody looks further up. The end was there in 10 of 10 tries.
+
+SwiftUI loses the place when rows are added above while a finger or a flick moves the thread, with its anchor and also with
+a position that follows an id. `Hold` moves the scroll view itself, in the step in which its content grows.
+
+Three more things took most of the time when a thread opened: letting people select text, a view for every cell of a table,
+and looking for Markdown in words that have none. So text can be selected when the thread is at rest, each column of a
+table is one text for twelve rows, and plain words skip the parser.
+
+Measured in the simulator on a busy Mac, by turns with the version before it. Opening an agent's thread with many steps
+took 98 ms instead of 203 at the median, and a long answer with headings, code and tables 88 instead of 133. Three other
+threads took as long as before. While an answer of 54 kB arrives, the app needs as much of the processor as before, or up
+to a quarter less. A phone still has to confirm this.
+
 ## An answer is laid out once per picture, and only where it changes
 
 31 December 2026. Whatever arrives between two pictures of the screen is shown together. Finished blocks, and finished

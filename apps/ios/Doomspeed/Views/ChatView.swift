@@ -5,7 +5,27 @@ import SwiftUI
 struct ChatView: View {
     let thread: ThreadModel
 
+    var body: some View {
+        ThreadView(thread: thread)
+            .id(thread.id)
+            // The ground of an empty thread. It is gone with the first letter.
+            .background { if thread.isEmpty, thread.draft.isEmpty { Image(decorative: "Engraving").resizable().scaledToFit().padding(.horizontal, 10) } }
+            .safeAreaBar(edge: .top, spacing: 0) { TopBar(thread: thread) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { Composer(thread: thread) }
+            .background { Theme.paper.ignoresSafeArea() }
+    }
+}
+
+/// Only the rows near the screen are built, and those really are. A lazy stack guesses how high the others are, and with a long
+/// table among them it opened the thread beyond its end, where nothing is.
+private struct ThreadView: View {
+    let thread: ThreadModel
+
+    /// The first row that is built.
+    @State private var start: Row.ID?
     @State private var isAtEnd = true
+    @State private var isNearTop = false
+    @State private var hold = Hold()
     @State private var position = ScrollPosition(edge: .bottom)
 
     /// The answer to a question that is still being typed is an entry too. Its id stays when it is sent.
@@ -16,37 +36,45 @@ struct ChatView: View {
 
     private var draftInstant: Instant? { thread.isRunning ? nil : thread.reading?.instant }
 
-    private var entries: [Entry] {
-        thread.turns.map { Entry(id: $0.id, turn: $0) } + (draftInstant == nil ? [] : [Entry(id: thread.draftID, turn: nil)])
+    private func entries(from start: Row.ID?) -> [Entry] {
+        let first = thread.turns.firstIndex { $0.id == start?.turn } ?? 0
+        return thread.turns[first...].map { Entry(id: $0.id, turn: $0) } + (draftInstant == nil ? [] : [Entry(id: thread.draftID, turn: nil)])
     }
 
+    /// About one screen. More follows when the first one is there.
+    private static let screen = 900.0
+
     var body: some View {
-        GeometryReader { window in
-            ScrollView {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    list(entries)
+        let start = start ?? thread.start(reaching: Self.screen)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(entries(from: start)) { entry in
+                    EntryView(turn: entry.turn, draft: entry.turn == nil ? draftInstant : nil, start: start, isFirst: entry.id == (thread.turns.first?.id ?? thread.draftID), isLast: entry.id == thread.turns.last?.id, thread: thread)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: window.size.height)
             }
-            .scrollPosition($position)
-            .defaultScrollAnchor(.bottom)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollIndicators(.hidden)
-            .onScrollGeometryChange(for: Edges.self) { geometry in
-                Edges(top: geometry.contentOffset.y + geometry.contentInsets.top < 300, end: geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY < 60)
-            } action: { _, edges in
-                isAtEnd = edges.end
-                if edges.top, thread.hasEarlier { thread.loadEarlier() }
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background { HoldView(hold: hold) }
         }
-        .id(thread.id)
-        // The ground of an empty thread. It is gone with the first letter.
-        .background { if thread.isEmpty, thread.draft.isEmpty { Image(decorative: "Engraving").resizable().scaledToFit().padding(.horizontal, 10) } }
+        .modifier(Rests())
+        .scrollPosition($position)
+        .defaultScrollAnchor(.bottom)
+        // At the end the thread follows the answer. Further up, what is read stays where it is.
+        .defaultScrollAnchor(isAtEnd ? .bottom : .top, for: .sizeChanges)
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: Edges.self) { Edges($0) } action: { _, edges in
+            (isAtEnd, isNearTop) = (edges.isAtEnd, edges.isNearTop)
+            // What was added while the answer grew, or while somebody looked further up, isn't needed anymore.
+            if edges.isAtEnd, edges.screens >= 4 { begin(with: thread.start(reaching: 2 * Self.screen)) }
+        }
+        .task(id: isNearTop) {
+            // A row at a time, so that no frame has much to do.
+            while isNearTop, !Task.isCancelled, let start = self.start, begin(with: thread.start(above: start)) { try? await Task.sleep(for: .seconds(1) / 60) }
+        }
+        .onChange(of: thread.turns.isEmpty, initial: true) { if self.start == nil { self.start = thread.start(reaching: Self.screen) } }
         .overlay(alignment: .bottomTrailing) {
             if !isAtEnd, !thread.isEmpty {
                 Button { position.scrollTo(edge: .bottom) } label: {
@@ -58,21 +86,68 @@ struct ChatView: View {
                 .accessibilityLabel("Go to the end")
             }
         }
-        .safeAreaBar(edge: .top, spacing: 0) { TopBar(thread: thread) }
-        .safeAreaBar(edge: .bottom, spacing: 0) { Composer(thread: thread) }
-        .background { Theme.paper.ignoresSafeArea() }
     }
 
-    private func list(_ entries: [Entry]) -> some View {
-        // Each part of an answer is a row of its own, with its distance to the one above. A long answer costs only what is seen of it.
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(entries) { entry in
-                EntryView(turn: entry.turn, draft: entry.turn == nil ? draftInstant : nil, isFirst: entry.id == entries.first?.id, isLast: entry.id == thread.turns.last?.id, thread: thread)
+    /// Returns whether that changes anything.
+    @discardableResult private func begin(with row: Row.ID?) -> Bool {
+        guard row != start else { return false }
+        hold.isNeeded = true
+        start = row
+        return true
+    }
+
+    private struct Edges: Equatable {
+        let isNearTop, isAtEnd: Bool
+        let screens: Int
+
+        init(_ scroll: ScrollGeometry) {
+            isNearTop = scroll.contentOffset.y + scroll.contentInsets.top < screen
+            isAtEnd = scroll.contentSize.height + scroll.contentInsets.bottom - scroll.visibleRect.maxY < 60
+            screens = Int(scroll.contentSize.height / screen)
+        }
+    }
+}
+
+/// Keeps what is read in its place when rows come or go above it. SwiftUI's own anchor lets go of it while the thread moves.
+private final class Hold {
+    /// Whether the next change of the height is one above.
+    var isNeeded = false
+    private var height: NSKeyValueObservation?
+
+    func take(_ scroll: UIScrollView) {
+        height = scroll.observe(\.contentSize, options: [.old, .new]) { [weak self] scroll, change in
+            MainActor.assumeIsolated {
+                guard let self, self.isNeeded, let old = change.oldValue, let new = change.newValue, new.height != old.height else { return }
+                self.isNeeded = false
+                // Set like this, a flick goes on.
+                scroll.contentOffset.y += new.height - old.height
             }
         }
     }
+}
 
-    private struct Edges: Equatable { let top, end: Bool }
+private struct HoldView: UIViewRepresentable {
+    let hold: Hold
+
+    final class Finder: UIView {
+        var hold: Hold?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var view = superview
+            while let some = view, !(some is UIScrollView) { view = some.superview }
+            if let scroll = view as? UIScrollView { hold?.take(scroll) }
+        }
+    }
+
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        view.hold = hold
+        return view
+    }
+
+    func updateUIView(_ view: Finder, context: Context) {}
 }
 
 /// Where the thread goes, and the two ways to another one.
