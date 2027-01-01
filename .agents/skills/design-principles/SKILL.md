@@ -90,11 +90,11 @@ word or a tap.
   providers. `docs/accounts.md` says which way each provider allows.
 - 31 December 2026: the repository is public, `amiriteorg/doomspeed` on GitHub. giteon comes later.
 - 31 December 2026: the lander may write to `main` by itself when every check is green.
+- 1 January 2027: the licence is MIT or Apache 2.0, whichever somebody prefers.
 
 ## Open
 
 Don't settle this silently.
 
 - Whether iOS 26 is an acceptable minimum. It is what the code assumes.
-- Which licence the repository gets. OpenAI's sign-in is offered to open-source apps, so it needs one.
 - Where the first worker runs.
