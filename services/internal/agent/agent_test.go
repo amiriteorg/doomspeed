@@ -174,6 +174,26 @@ func TestCodex(t *testing.T) {
 	equal(t, "failure", l.wait(wire.Failed, 1).Text, "Usage limit reached")
 }
 
+func TestCodexAsksBeforeItUsesATool(t *testing.T) {
+	l := &log{t: t}
+	s := &codex{launch: fake(t, "codex-tool.txt"), access: wire.AccessAsk, emit: l.emit}
+	start(t, s, "")
+	s.Send("go")
+	for i, want := range []struct{ subject, answer, options string }{
+		{"write_note\n{\n  \"text\": \"hi\"\n}", "accept", "accept acceptForSession decline"},
+		{"write_note\n{\n  \"text\": \"ho\"\n}", "acceptForSession", "accept acceptForSession decline"},
+		{"wipe", "decline", "accept decline"},
+	} {
+		r := l.wait(wire.RequestKind, i+1).Request
+		equal(t, "title", r.Title, "Use notes?")
+		equal(t, "subject", r.Subject, want.subject)
+		equal(t, "options", strings.Join(options(r, func(o wire.Option) string { return o.ID }), " "), want.options)
+		s.Answer(r.ID, want.answer)
+	}
+	l.wait(wire.Finished, 1)
+	equal(t, "questions that can't be shown", len(l.kind(wire.RequestKind)), 3)
+}
+
 func TestAgentClientProtocol(t *testing.T) {
 	l := &log{t: t}
 	s := &acpSession{launch: fake(t, "acp.txt"), name: "Agent", access: wire.AccessAsk, emit: l.emit}

@@ -131,7 +131,7 @@ func Begin(ctx context.Context, client *http.Client, server, challenge, redirect
 	}
 	var us struct{ Client_ID, Client_Secret, Token_Endpoint_Auth_Method string }
 	introduction := map[string]any{
-		"client_name": "doomspeed", "client_uri": "https://doomspeed.app", "redirect_uris": []string{redirect},
+		"client_name": "doomspeed", "client_uri": "https://github.com/amiriteorg/doomspeed", "redirect_uris": []string{redirect},
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": a.grant.Method,
 	}
 	if scope != "" {
