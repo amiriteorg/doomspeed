@@ -68,6 +68,16 @@ the list, but speaks the [Agent Client Protocol](https://agentclientprotocol.com
 of it, a volume at `/data`, and the two secrets `DOOMSPEED_KEY` and `DOOMSPEED_WORKER_TOKEN`. Run only one at a time.
 [deploy/compose.yaml](deploy/compose.yaml) describes it as an app on hostile.
 
+On hostile, from a commit that is pushed:
+
+1. `hostile build --dockerfile deploy/Dockerfile` makes the image and prints its name.
+2. Put that name and your address into a copy of `deploy/compose.yaml`.
+3. Set the secrets `doomspeed-key` and `doomspeed-worker-token`. `doomspeed key` makes a good value for each. Nobody can
+   read them back from hostile, so keep them.
+4. `hostile deploy <the copy>` shows what would change, and deploys it. Threads and paired phones stay. The address is away
+   for a second or two.
+5. `DOOMSPEED_KEY=… doomspeed link https://<your address>` shows the code for the phone.
+
 **A worker** needs a Linux computer or virtual machine with nothing else on it, because an agent can do whatever the
 worker's user can.
 
