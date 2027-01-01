@@ -93,9 +93,8 @@ private struct SecretView: View {
                     dismiss()
                 }
                 .disabled(value.isEmpty || hosts.isEmpty || secret == nil && name.isEmpty)
-                if secret != nil { Button("Delete") { isLeaving = true }.foregroundStyle(Theme.bad) }
             }
-            .listRowBackground(Theme.sheet)
+            if secret != nil { Section { Button("Delete") { isLeaving = true }.foregroundStyle(Theme.bad) }.listRowBackground(Theme.sheet) }
         }
         .page(secret?.name ?? "Add a secret")
         .onAppear { if hosts.isEmpty, let secret { hosts = secret.hosts.joined(separator: ", ") } }
