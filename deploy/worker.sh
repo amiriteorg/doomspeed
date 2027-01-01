@@ -8,18 +8,18 @@ if [ ! -s /etc/doomspeed/worker.env ]; then
 	echo "/etc/doomspeed/worker.env is missing. README.md says what is in it." >&2
 	exit 1
 fi
-id doomspeed >/dev/null 2>&1 || useradd --create-home --shell /bin/bash doomspeed
-home=/home/doomspeed
-runuser -u doomspeed -- mkdir -p $home/work $home/.local
-runuser -u doomspeed -- env HOME=$home npm install --global --no-fund --no-audit --prefix $home/.local \
-	--allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest @openai/codex@latest
+# It has the worker's token.
+chown root:root /etc/doomspeed/worker.env
+chmod 600 /etc/doomspeed/worker.env
 
 # In a sandbox of hostile, root takes commands on a port that every process there can reach, also through the gateway. An
-# agent could make itself root with it and read the worker's token. Of this network it needs only the proxy.
+# agent could make itself root with it and read the worker's token. Of this network it needs only the proxy. This comes
+# before npm, which runs programs of its packages, and again each time before the worker starts.
 if [ -d /usr/local/lib/hostile ]; then
 	command -v nft >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends nftables; }
-	cat >/etc/nftables.conf <<'END'
-flush ruleset
+	cat >/etc/doomspeed/hostile.nft <<'END'
+table inet doomspeed
+delete table inet doomspeed
 table inet doomspeed {
 	chain out {
 		type filter hook output priority 0
@@ -27,14 +27,18 @@ table inet doomspeed {
 	}
 }
 END
-	systemctl enable --quiet nftables
-	systemctl restart nftables
+	nft -f /etc/doomspeed/hostile.nft
 	install -D -m 644 /dev/stdin /etc/systemd/system/doomspeed-worker.service.d/hostile.conf <<'END'
-[Unit]
-Requires=nftables.service
-After=nftables.service
+[Service]
+ExecStartPre=+/usr/sbin/nft -f /etc/doomspeed/hostile.nft
 END
 fi
+
+id doomspeed >/dev/null 2>&1 || useradd --create-home --shell /bin/bash doomspeed
+home=/home/doomspeed
+runuser -u doomspeed -- mkdir -p $home/work $home/.local
+runuser -u doomspeed -- env HOME=$home npm install --global --no-fund --no-audit --prefix $home/.local \
+	--allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest @openai/codex@latest
 
 # A program that runs can't be written over, but another one can take its place.
 install -m 755 doomspeed /usr/local/bin/doomspeed.new

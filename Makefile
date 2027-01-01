@@ -1,4 +1,4 @@
-.PHONY: check go swift lander linux plant app worker
+.PHONY: check go swift lander linux plant app worker test-worker
 
 # Every check. The lander runs this on exactly what main would become.
 check: go swift lander
@@ -30,6 +30,11 @@ app:
 	xcodebuild -project apps/ios/Doomspeed.xcodeproj -scheme Doomspeed -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
 
 # What a worker's machine needs, in build/worker. README.md says what to do with it.
+GOARCH ?= amd64
 worker:
-	cd services && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o ../build/worker/doomspeed ./cmd/doomspeed
+	cd services && CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) go build -trimpath -ldflags=-s -o ../build/worker/doomspeed ./cmd/doomspeed
 	cp deploy/worker.sh deploy/worker.service build/worker/
+
+# Sets one up in a throwaway sandbox of hostile and checks what an agent can reach there. Needs "hostile login".
+test-worker:
+	scripts/test-worker

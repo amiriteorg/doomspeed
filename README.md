@@ -79,8 +79,8 @@ On hostile, from a commit that is pushed:
 5. `DOOMSPEED_KEY=… doomspeed link https://<your address>` shows the code for the phone.
 
 **A worker** needs a Linux computer or virtual machine with nothing else on it, because an agent can do whatever the
-worker's user can. `make worker` puts all that the machine needs into `build/worker`. On a Debian one with Node.js, as
-root, in a copy of that directory:
+worker's user can. `make worker` puts all that the machine needs into `build/worker`, or `make worker GOARCH=arm64` for an
+ARM processor. On a Debian one with Node.js, as root, in a copy of that directory:
 
 ```sh
 install -D -m 600 /dev/stdin /etc/doomspeed/worker.env <<END
@@ -120,6 +120,7 @@ The coordinator can read your threads, because it keeps them. Run your own.
 ```sh
 make check    # every check
 make plant    # puts bugs into a copy and says which ones the checks miss
+make test-worker     # sets a worker up in a throwaway sandbox of hostile and checks what an agent can reach there
 make app      # builds the app for the simulator
 scripts/testflight   # sends what is on main to TestFlight
 ```
