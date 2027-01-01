@@ -57,13 +57,14 @@ word or a tap.
 | A library or our own code? | The system's own frameworks and Go's standard library. A dependency needs a measurement and a line in `docs/decisions.md`. |
 | Web view, React Native, Electron? | No. |
 | WebSocket or HTTP streaming? | HTTP streaming. |
+| A secret that an agent needs? | The agent names it and where it goes, and the phone asks on a card. The value goes into the host's vault, never into the thread. |
 | Signing in to an agent? | Through its own unmodified program and the provider's page. doomspeed never sees a password and never stores such a token. |
 | A tab bar? | No. One root, everything else in sheets. |
 | Colours | Black, white, and one light: chartreuse `#B6F500`, with black on it. Whatever is small takes olive on white and lime on black. They live in `Theme.swift`. |
 | Type | SF Pro, and SF Mono only for technical content. The kit's Inter and DM Mono are for pages outside the app: in it they would cost loading time, and they have no italics. |
 | Corners | 8 to 14 pt for panels, pills for small choices. |
 | Liquid Glass | On controls that float. Content stays flat. |
-| Words | Command, Thread, Run, Trace, Fleet, Approvals, Connections, Models. Short, active, sentence case. |
+| Words | Command, Thread, Run, Trace, Fleet, Approvals, Settings, Connectors, Vault, Models. Short, active, sentence case. |
 | Not sure whether a run ended? | "Result unknown", never a guess. |
 
 ## Must never happen

@@ -35,6 +35,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: doomspeed
+        CFBundleName: doomspeed
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:

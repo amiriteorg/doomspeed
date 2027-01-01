@@ -19,6 +19,12 @@ public struct Vault: Sendable, Equatable, Codable {
         public var id: String { name }
 
         public init(name: String, hosts: [String], created: Int64, used: Int64? = nil) { (self.name, self.hosts, self.created, self.used) = (name, hosts, created, used) }
+
+        /// What somebody types, the way that agents write it: "deploy token" becomes DEPLOY_TOKEN.
+        public static func name(for text: String) -> String {
+            let plain = text.folding(options: .diacriticInsensitive, locale: nil).uppercased().unicodeScalars.map { ("A"..."Z").contains($0) || ("0"..."9").contains($0) ? String($0) : "_" }.joined()
+            return String(plain.drop { !$0.isLetter }.prefix(64))
+        }
     }
 }
 

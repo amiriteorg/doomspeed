@@ -72,6 +72,7 @@ import Testing
         for (title, name) in ["Linear": "linear-2", "My Wiki 2": "my-wiki-2", "Büro": "buro", "1Password": "t-1password", "工具": "tools", "Vault": "vault-2", String(repeating: "a", count: 90): String(repeating: "a", count: 24)] {
             #expect(Connector.name(for: title, besides: ["linear"]) == name)
         }
+        for (text, name) in ["DEPLOY_TOKEN": "DEPLOY_TOKEN", "deploy token": "DEPLOY_TOKEN", "1é-key2": "E_KEY2", "工": "", String(repeating: "a", count: 90): String(repeating: "A", count: 64)] { #expect(Vault.Secret.name(for: text) == name) }
         #expect(Connector.known.allSatisfy { $0.address.scheme == "https" && Connector.name(for: $0.id, besides: []) == $0.id })
     }
 }

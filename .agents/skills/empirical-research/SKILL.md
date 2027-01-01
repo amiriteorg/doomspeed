@@ -17,7 +17,7 @@ description: How to test an idea before building it into doomspeed. Read when a 
 For looks, make two versions and compare screenshots side by side, in light and dark, with the largest text size.
 
 A simulator can't measure how fast the app starts: next to it, an app with one text field took 3 to 14 seconds too, because
-the simulator loads the system's libraries anew each time (31 December 2026). Measure that on a phone, under Connections,
+the simulator loads the system's libraries anew each time (31 December 2026). Measure that on a phone, under Settings,
 Speed, or from the Mac while the phone is unlocked:
 `xcrun xctrace record --template 'App Launch' --device <its UDID> --time-limit 3s --launch -- app.doomspeed`. An iPhone 18
 Pro Max took 109 ms from the start of the process to the first picture, in both of two tries (1 January 2027). A phone that

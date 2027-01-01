@@ -12,6 +12,8 @@ An iPhone app for talking to models and running agents. It removes noise so that
   twenty others, on a computer that you choose. Close the app, lose the network, restart the server: the run goes on, and
   everything it said is there when you come back.
 - **Nothing without your word.** An agent that wants to run a command or change a file shows exactly that, and waits.
+- **Tools without keys.** Add Linear, GitHub, Notion or any other MCP server once, and every agent has its tools. The
+  keys stay in a vault on your host, and no agent sees one.
 - **Some answers before you send.** Sums, units, times around the world, colours, plots and emoji are worked out on the
   phone while you type.
 
@@ -27,8 +29,8 @@ xcodegen generate
 open Doomspeed.xcodeproj
 ```
 
-To run it on a phone, choose your team under Signing. In the app, open Threads, then Connections, and add a key, sign in
-to an account, or pair a host. [docs/accounts.md](docs/accounts.md) says what each provider allows.
+To run it on a phone, choose your team under Signing. In the app, open Threads, then Settings, and add a key, sign in to an
+account, or pair a host. [docs/accounts.md](docs/accounts.md) says what each provider allows.
 
 ## Agents
 
@@ -92,7 +94,7 @@ sh worker.sh
 ```
 
 `worker.sh` installs the worker with Claude Code and Codex, and brings all three up to date when it runs again. Other
-agents are installed as the user `doomspeed`. Sign in to them from the app, under Connections.
+agents are installed as the user `doomspeed`. Sign in to them from the app, under Settings.
 
 On hostile, a sandbox is such a machine. With the three settings in a file `worker.env` that only you can read:
 
@@ -105,12 +107,26 @@ make worker && tar -c -C build/worker . | hostile sandbox run worker -i 'tar -x 
 The operator has to let it reach your coordinator, `api.anthropic.com` and `platform.claude.com` for Claude Code, and
 `api.openai.com`, `auth.openai.com` and `chatgpt.com` for Codex. The disk has no copy, so agents should push their work.
 
+## Connectors and the vault
+
+Under Settings, each host has Connectors and a Vault.
+
+- A **connector** is an MCP server that speaks HTTP. The coordinator signs in to it, keeps its key, and calls its tools for
+  the agents. It asks you before each call, or not before those that the server says only read, or never, as you choose.
+- A **secret** is a value with a name and the addresses it may go to. An agent writes `{{GITHUB_TOKEN}}` into a request,
+  you see that request, and the coordinator puts in the value on its way out. What comes back is cleaned of it.
+- An agent that lacks one **asks for it**. The phone shows its name, its reason and where it would go, and what you type
+  goes into the vault and not into the thread.
+
+The vault is encrypted with a key that comes from `DOOMSPEED_KEY`, and nothing in it can be read back, also not by you.
+
 ## What keeps it safe
 
 - The host's key pairs a phone once. After that the phone has a token of its own, which you can take away.
 - The worker has another token. It opens no threads and pairs no phones, and agents don't get to see it.
 - An agent has the access that the phone shows when you send. It asks first until you choose otherwise.
 - An approval counts for the one action that it shows.
+- The coordinator calls only `https://` addresses on the public internet, and never follows a redirect with a key.
 - If it can't be known whether a run ended, doomspeed says so. It never starts one again by itself.
 
 The coordinator can read your threads, because it keeps them. Run your own.
@@ -138,7 +154,7 @@ Changes reach `main` through `scripts/land <branch>`, which checks exactly what 
 
 ## What isn't built
 
-Operators and routines, connectors to other services, research, links to giteon, push notifications, and apps for iPad and
+Operators and routines, research, links to giteon, push notifications, and apps for iPad and
 Mac. The app has no buttons for them.
 
 ## Thanks
