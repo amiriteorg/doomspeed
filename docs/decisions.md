@@ -16,6 +16,8 @@ something gets an entry here first.
   agents, and the worker needs no new address in its firewall.
 - **The coordinator only reaches public addresses, with encryption.** It looks at the address after the name was looked up,
   because it stands in a private network with things that trust their neighbours. It follows no redirect with a key.
+- **A secret is only as safe as the hosts that it is for.** What a host sends back is searched for the value, as it was sent
+  and as JSON writes it. A host that sends it back in another form gives it away.
 - **The file is encrypted** (AES-256-GCM, with a key that follows from `DOOMSPEED_KEY`), so that a copy of the disk is worth
   nothing. Whoever controls the running coordinator can use what is in it. Another `DOOMSPEED_KEY` can't open it.
 

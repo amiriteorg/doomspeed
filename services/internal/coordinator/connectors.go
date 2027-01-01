@@ -170,7 +170,11 @@ func (v *vault) update(name, address string, do func(*connector)) error {
 		if c == nil || address != "" && c.URL != address {
 			return errNoConnector
 		}
+		before := *c
 		do(c)
+		if c.Key != before.Key || (c.Grant == nil) != (before.Grant == nil) {
+			delete(v.lines, name) // what the server remembers of the old line is about somebody else
+		}
 		return nil
 	})
 }
@@ -374,7 +378,7 @@ func (v *vault) signIn(ctx context.Context, name, host string) (string, error) {
 	if err != nil {
 		return "", refuse(http.StatusBadRequest, "Signing in needs a host with https://.")
 	}
-	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
+	ctx, stop := context.WithTimeout(ctx, 25*time.Second)
 	defer stop()
 	a, err := mcp.Begin(ctx, v.http, c.URL, c.Challenge, strings.TrimSuffix(base, "/")+"/v1/connectors/callback")
 	if err != nil {
@@ -413,6 +417,7 @@ func (v *vault) signedIn(ctx context.Context, q url.Values) (string, error) {
 	if err := v.update(a.name, a.url, func(c *connector) {
 		old = c.Grant
 		c.Grant, c.Header, c.Key = grant, "", ""
+		delete(v.lines, c.Name)
 	}); err != nil {
 		return a.name, err
 	}
