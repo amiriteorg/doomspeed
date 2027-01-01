@@ -93,6 +93,8 @@ private struct BlockView: View, Equatable {
     }
 
     static func inline(_ text: String) -> AttributedString {
+        // Most cells of a table and many passages are only words.
+        guard InlineMarks.canBe(in: text) else { return AttributedString(text) }
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         guard var result = try? AttributedString(markdown: text, options: options) else { return AttributedString(text) }
         for run in result.runs {

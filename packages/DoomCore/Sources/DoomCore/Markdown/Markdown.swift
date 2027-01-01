@@ -109,6 +109,20 @@ public struct MarkdownStream: Sendable, Equatable {
     }
 }
 
+/// Marks inside a passage: emphasis, code, links.
+public enum InlineMarks {
+    /// False if a text can only mean itself. Asking takes a tenth of the time that reading it for marks does.
+    public static func canBe(in text: String) -> Bool {
+        text.utf8.contains { byte in
+            switch byte {
+            // * _ ` ~ [ < & \ and what makes an address without them: a colon or an at sign.
+            case 42, 95, 96, 126, 91, 60, 38, 92, 58, 64, 13, 0: true
+            default: false
+            }
+        } || text.contains("www.")
+    }
+}
+
 enum MarkdownParser {
     static func fence(_ line: Substring) -> Substring? {
         for character in ["`", "~"] as [Character] {

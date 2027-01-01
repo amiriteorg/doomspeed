@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import DoomCore
 
@@ -81,6 +82,22 @@ import Testing
             #expect(content == [.paragraph("one"), .quote("two\nthree")])
             break
         }
+    }
+
+    /// Whatever isn't read for marks would have come out as it is.
+    @Test func wordsWithoutMarks() throws {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+        let parts = ["a", "B", "7", " ", "  ", "\n", "\t", ".", ",", "(", ")", "]", "!", "#", "- ", "1. ", "> ", "|", "$", "\"", "'", "/", "+", "=", "{", "^", "%", "?", ";", "é", "漢", "👍🏽",
+                     "*", "_", "`", "~", "[", "<", "&", "\\", ":", "@", "www.", "https://", "\r", "\0", "ww"]
+        var plain = 0
+        for _ in 0..<20_000 {
+            let text = (0..<Int.random(in: 1...8)).map { _ in parts.randomElement()! }.joined()
+            guard !InlineMarks.canBe(in: text) else { continue }
+            plain += 1
+            #expect(try AttributedString(markdown: text, options: options) == AttributedString(text), "\(text.debugDescription)")
+        }
+        #expect(plain > 1000)
+        #expect(["a *b*", "a_b", "`a`", "~~a~~", "[a](b)", "<b>", "&amp;", "\\*", "http://a", "a@b.c", "www.a.b"].allSatisfy(InlineMarks.canBe))
     }
 
     /// Finished pieces of long code stay as they are, and together they look like the whole.

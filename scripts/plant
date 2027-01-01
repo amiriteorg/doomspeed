@@ -88,6 +88,8 @@ BUGS = [
      """let next = lines[index].drop { $0 == " " || $0 == "\\t" }""", """let next = lines[index].drop { $0 == " " }""", SWIFT),
     ("text: a line's end that comes in two halves counts twice", "packages/DoomCore/Sources/DoomCore/Markdown/Markdown.swift",
      "if text.utf8.first == 10, tail.utf8.last == 13 { tail.unicodeScalars.removeLast() }", "", SWIFT),
+    ("text: words with a mark are shown with it", "packages/DoomCore/Sources/DoomCore/Markdown/Markdown.swift",
+     "case 42, 95, 96, 126,", "case 42, 95, 96,", SWIFT),
     ("rules: a key in the repository", "README.md", "\n# doomspeed\n", "\n# sk-ant-" + "a1B2c3D4" * 5 + "\n# ", RULES),
 ]
 
