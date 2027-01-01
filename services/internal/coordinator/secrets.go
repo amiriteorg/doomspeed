@@ -211,15 +211,15 @@ func (c *Coordinator) requestWithSecrets(ctx context.Context, s *session, argume
 	defer stop()
 	c.vault.used(names)
 	// A server can say a secret back. It is taken out before anything is cut: a cut through it would leave the rest.
-	clean := func(text string) string {
-		return string(mcp.Without([]byte(text), append(written, slices.Collect(maps.Values(values))...)...))
-	}
+	keys := append(written, slices.Collect(maps.Values(values))...)
+	clean := func(text string) string { return string(mcp.Without([]byte(text), keys...)) }
 	reply, err := mcp.Do(c.vault.http, r.WithContext(ctx))
 	if err != nil {
 		return nil, refusal(host + ": " + clean(mcp.Explain(err)))
 	}
 	defer reply.Body.Close()
-	all, err := io.ReadAll(io.LimitReader(reply.Body, 1<<20))
+	const most, longest = 1 << 20, 200_000
+	all, err := io.ReadAll(io.LimitReader(reply.Body, most))
 	body := clean(string(all))
 	text := fmt.Sprintf("HTTP %d", reply.StatusCode)
 	for _, name := range []string{"Content-Type", "Location", "Link", "Retry-After", "X-Ratelimit-Remaining"} {
@@ -227,15 +227,18 @@ func (c *Coordinator) requestWithSecrets(ctx context.Context, s *session, argume
 			text += "\n" + name + ": " + clean(value)
 		}
 	}
-	const longest = 200_000
-	shown := body
-	if len(body) > longest {
-		end := longest
-		for end > 0 && !utf8.RuneStart(body[end]) {
-			end--
+	end := len(body)
+	if len(all) == most {
+		// It may end in the middle of a secret, which then is still there. JSON writes one in up to 16 times its length.
+		for _, key := range keys {
+			end = min(end, len(body)-16*len(key))
 		}
-		shown = body[:end]
 	}
+	end = max(0, min(end, longest))
+	for end > 0 && end < len(body) && !utf8.RuneStart(body[end]) {
+		end--
+	}
+	shown := body[:end]
 	switch {
 	case err != nil:
 		text += "\n\nThe answer broke off."

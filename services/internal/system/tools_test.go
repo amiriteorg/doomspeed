@@ -341,9 +341,18 @@ func TestASecretIsNeverSeenAgain(t *testing.T) {
 	}
 	// A long answer is cut, and an agent can choose where.
 	run++
-	got = send(run, `{"method":"POST","url":"`+n.URL+`/a","body":"`+strings.Repeat("x", 200_000-len("/a  ")-len(value)+1)+`{{NOTES_KEY}}"}`)
-	if strings.Contains(got, value[:4]) || !strings.HasSuffix(got, "x\n… The rest was left out.") && !strings.HasSuffix(got, "•••") {
+	got = send(run, `{"method":"POST","url":"`+n.URL+`/a","body":"`+strings.Repeat("x", 200_000-len("/a  ")-len(value)+1)+`{{NOTES_KEY}}`+strings.Repeat("x", 20)+`"}`)
+	if strings.Contains(got, value[:4]) || !strings.HasSuffix(got, "•••x\n… The rest was left out.") {
 		t.Errorf("the end: %q", got[max(0, len(got)-60):])
+	}
+	// So is what arrives of one that has no end. Without the secrets in it, little is left of this one.
+	long := "gh_" + strings.Repeat("0123456789", 9)
+	h.must("PUT", "/v1/vault/secrets/LONG_KEY", map[string]any{"value": long, "hosts": []string{at}}, nil)
+	h.must("PATCH", "/v1/sessions/thread-1", map[string]string{"access": wire.AccessFull}, nil)
+	run++
+	got = send(run, `{"method":"POST","url":"`+n.URL+`/a","body":"`+strings.Repeat("{{LONG_KEY}}", 12_000)+`"}`)
+	if strings.Contains(got, long[:8]) || !strings.HasSuffix(got, "•••\n… The rest was left out.") {
+		t.Errorf("the end: %q", got[max(0, len(got)-120):])
 	}
 
 	var vault string
