@@ -110,6 +110,7 @@ The coordinator can read your threads, because it keeps them. Run your own.
 make check    # every check
 make plant    # puts bugs into a copy and says which ones the checks miss
 make app      # builds the app for the simulator
+scripts/testflight   # sends what is on main to TestFlight
 ```
 
 | Where | What |
@@ -132,3 +133,7 @@ Mac. The app has no buttons for them.
 
 Cities and coastlines are from [Natural Earth](https://www.naturalearthdata.com), which is in the public domain. doomspeed
 isn't affiliated with the makers of any model or agent.
+
+## Licence
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer. What you contribute is under both.
