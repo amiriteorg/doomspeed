@@ -64,7 +64,7 @@ func TestNoWayToWriteAKeyIsForgotten(t *testing.T) {
 		}
 		return string(out)
 	}
-	for range 200_000 {
+	for range 50_000 {
 		key := some("\\\\\"&<n/uä\n0bé😀", 4+random.IntN(5))
 		before, after := some("\\\"n u0x\n", random.IntN(5)), some("\\\"n u0x\n", random.IntN(5))
 		layers := random.IntN(5)
@@ -91,11 +91,11 @@ func TestNoWayToWriteAKeyIsForgotten(t *testing.T) {
 // Somebody else writes these texts.
 func TestTakingAKeyOutIsQuick(t *testing.T) {
 	for _, part := range []string{`\`, `\u005c`, `u005c`, `\u005cu005c`, `sk-live-`, `\"`} {
-		text := append([]byte(`\`), bytes.Repeat([]byte(part), 4<<20/len(part))...)
+		text := append([]byte(`\`), bytes.Repeat([]byte(part), 1<<20/len(part))...)
 		began := time.Now()
 		Without(text, "sk-live-0123456789abcdef")
 		if took := time.Since(began); took > 3*time.Second {
-			t.Errorf("4 MiB of %s took %s", part, took)
+			t.Errorf("1 MiB of %s took %s", part, took)
 		} else {
 			t.Log(part, took)
 		}

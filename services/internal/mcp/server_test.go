@@ -126,23 +126,24 @@ func TestACallIsNeverSentTwice(t *testing.T) {
 }
 
 func TestWhatIsSaidWhenTheLineGoesDead(t *testing.T) {
-	dead := ""
+	var dead atomic.Value
+	dead.Store("")
 	f, s := start(t, func(_ http.ResponseWriter, _ *http.Request, _ json.RawMessage, method string, _ json.RawMessage) bool {
-		if method == dead {
+		if method == dead.Load() {
 			panic(http.ErrAbortHandler) // before any of its answer
 		}
 		return false
 	})
 	// Nothing was asked for yet, so there is nothing to wonder about.
-	dead = "initialize"
+	dead.Store("initialize")
 	if _, err := s.Call(t.Context(), "pay", nil); Explain(err) != "The connection ended before the answer came." {
 		t.Errorf("at the introduction: %v", Explain(err))
 	}
-	dead = "tools/list"
+	dead.Store("tools/list")
 	if _, err := s.List(t.Context()); Explain(err) != "The connection ended before the answer came." {
 		t.Errorf("at the list: %v", Explain(err))
 	}
-	dead = "tools/call"
+	dead.Store("tools/call")
 	if _, err := s.Call(t.Context(), "pay", nil); !errors.Is(err, ErrUnknown) || Explain(err) != string(ErrUnknown) {
 		t.Errorf("at the call: %v", Explain(err))
 	}
