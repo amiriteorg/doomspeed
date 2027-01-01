@@ -399,9 +399,10 @@ public final class ThreadModel: Identifiable {
         // What came before the gap is kept, and the line is asked for what follows it.
         if isMissingSome { reconnect() }
         // The next run can have begun in the same moment.
-        let ends = changed.map { thread.turns[$0].status }.filter(\.isOver)
+        let over = changed.map { thread.turns[$0] }.filter(\.status.isOver), ends = over.map(\.status)
         if !ends.isEmpty {
-            thread.info.updated = Date()
+            // It can have ended long ago, and only be read now.
+            thread.info.updated = over.reduce(thread.info.updated) { max($0, $1.sent + ($1.duration ?? 0)) }
             save()
             workspace.changed(self)
             runsAreOver(ends)
