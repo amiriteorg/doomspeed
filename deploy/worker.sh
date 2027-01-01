@@ -29,6 +29,11 @@ table inet doomspeed {
 END
 	nft -f /etc/doomspeed/hostile.nft
 	install -D -m 644 /dev/stdin /etc/systemd/system/doomspeed-worker.service.d/hostile.conf <<'END'
+# When that service stops, it takes all rules away, and ours too.
+[Unit]
+PartOf=nftables.service
+After=nftables.service
+
 [Service]
 ExecStartPre=+/usr/sbin/nft -f /etc/doomspeed/hostile.nft
 END

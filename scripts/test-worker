@@ -55,4 +55,7 @@ on 'sh /setup/check "After an update"'
 hostile sandbox stop "$name"
 hostile sandbox start "$name"
 on 'sleep 3; nft add table inet other; sh /setup/check "After a restart"'
+# An update of its package does this, and it takes every rule away.
+on 'systemctl restart nftables; sleep 1; nft add table inet other; sh /setup/check "After the firewall restarts"'
+on 'systemctl restart nftables; sleep 1; nft add table inet other; sh /setup/check "And once more"'
 exit $failed
