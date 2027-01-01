@@ -112,11 +112,14 @@ The operator has to let it reach your coordinator, `api.anthropic.com` and `plat
 Under Settings, each host has Connectors and a Vault.
 
 - A **connector** is an MCP server that speaks HTTP. The coordinator signs in to it, keeps its key, and calls its tools for
-  the agents. It asks you before each call, or not before those that the server says only read, or never, as you choose.
+  the agents. It asks you before each call that the server doesn't mark as only reading, or always, or never, as you
+  choose.
 - A **secret** is a value with a name and the addresses it may go to. An agent writes `{{GITHUB_TOKEN}}` into a request,
-  you see that request, and the coordinator puts in the value on its way out. What comes back is cleaned of it.
+  you approve that request, and the coordinator puts in the value on its way out. What comes back is cleaned of it.
 - An agent that lacks one **asks for it**. The phone shows its name, its reason and where it would go, and what you type
   goes into the vault and not into the thread.
+
+A thread with full access uses both without asking, except for a connector that you set to always ask.
 
 The vault is encrypted with a key that comes from `DOOMSPEED_KEY`, and nothing in it can be read back, also not by you.
 

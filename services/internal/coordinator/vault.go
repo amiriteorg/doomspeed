@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
@@ -185,7 +186,7 @@ func (v *vault) keep(name, value string, hosts []string) error {
 	if err != nil {
 		return err
 	}
-	if value = strings.TrimSpace(value); len(value) < mcp.Shortest || len(value) > 64<<10 {
+	if value = strings.TrimSpace(value); utf8.RuneCountInString(value) < mcp.Shortest || len(value) > 64<<10 {
 		return refuse(http.StatusBadRequest, "A secret has at least 4 characters.")
 	}
 	return v.change(func(has *contents) error {

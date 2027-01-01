@@ -15,6 +15,14 @@ public struct Host: Sendable, Hashable, Codable, Identifiable {
     }
 
     public var secret: String { "host.\(id)" }
+
+    /// What somebody has to know before they type a secret for it. A host at home can do without encryption, but then the
+    /// secret travels in the open. Nothing leaves this computer for 127.0.0.1, and Tailscale encrypts by itself.
+    public var risk: String? {
+        let to = address.host() ?? "", parts = to.split(separator: ".").map { Int($0) }
+        let isSafe = address.scheme == "https" || to == "localhost" || to.contains("::1") || parts.count == 4 && (parts[0] == 127 || parts[0] == 100 && (64...127).contains(parts[1] ?? 0))
+        return isSafe ? nil : "The way to \(name) isn’t encrypted. Others in its network can read what you send."
+    }
 }
 
 public struct Agent: Sendable, Hashable, Codable, Identifiable {

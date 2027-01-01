@@ -87,9 +87,9 @@ public final class HostClient: Sendable {
     }
 
     /// Without any change, the host tries again if the connector didn't work.
-    public func change(connector name: String, title: String? = nil, ask: Connector.Ask? = nil, isOn: Bool? = nil, key: String? = nil) async throws -> Connector {
-        struct Body: Encodable { let title, ask, key: String?; let off: Bool? }
-        return try await send("PATCH", ["v1", "connectors", name], Body(title: title, ask: ask?.rawValue, key: key, off: isOn.map { !$0 }))
+    public func change(_ connector: Connector, title: String? = nil, ask: Connector.Ask? = nil, isOn: Bool? = nil, key: String? = nil) async throws -> Connector {
+        struct Body: Encodable { let title, ask, key: String?; let off: Bool?; let host: String }
+        return try await send("PATCH", ["v1", "connectors", connector.name], Body(title: title, ask: ask?.rawValue, key: key, off: isOn.map { !$0 }, host: connector.host))
     }
 
     public func disconnect(_ name: String) async throws { try await tell("DELETE", ["v1", "connectors", name]) }

@@ -9,12 +9,13 @@ struct Composer: View {
     @Namespace private var glass
     @State private var isFocused = false
     @State private var sent = 0
+    private var host: Host? { if case .agent(let route) = thread.route { app.connections.host(route.host) } else { nil } }
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 if let request = thread.approvals.first {
-                    ApprovalPanel(request: request, count: thread.approvals.count, isDeciding: thread.deciding.contains(request.id)) { thread.answer(request, with: $0, secret: $1) }
+                    ApprovalPanel(request: request, count: thread.approvals.count, host: host, isDeciding: thread.deciding.contains(request.id)) { thread.answer(request, with: $0, secret: $1) }
                         .id(request.id)
                         .glassEffect(.regular, in: .rect(cornerRadius: Theme.glass, style: .continuous))
                         .glassEffectID("request", in: glass)
@@ -184,6 +185,7 @@ private struct AgentProblem: View {
 private struct ApprovalPanel: View {
     let request: Approval
     let count: Int
+    let host: Host?
     let isDeciding: Bool
     let decide: (Approval.Option, _ secret: String?) -> Void
     /// Gone with this panel. It is never part of the thread.
@@ -244,8 +246,7 @@ private struct ApprovalPanel: View {
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Theme.sheet, in: .rect(cornerRadius: Theme.panel, style: .continuous))
                 .accessibilityIdentifier("secret")
-            Text(needed.replaces == true ? "It replaces the one in the vault. The agent never sees it." : "It goes into the vault. The agent never sees it.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SecretNote(text: needed.replaces == true ? "It replaces the one in the vault. The agent never sees it." : "It goes into the vault. The agent never sees it.", host: host).font(.footnote).foregroundStyle(.secondary)
         }
     }
 

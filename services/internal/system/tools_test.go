@@ -249,6 +249,12 @@ func TestAConnectorIsNeverReplaced(t *testing.T) {
 			t.Errorf("key %q: %d", key, got)
 		}
 	}
+	// A phone that still shows another one, which had this name before, doesn't give this one its key.
+	for host, status := range map[string]int{"mcp.example.com": http.StatusConflict, c.Host: http.StatusOK} {
+		if got, _ := h.call("PATCH", "/v1/connectors/notes", map[string]string{"key": "abcd", "host": host}, nil); got != status {
+			t.Errorf("a key for %s: %d", host, got)
+		}
+	}
 }
 
 func TestHowOftenAConnectorAsks(t *testing.T) {
@@ -289,7 +295,7 @@ func TestASecretIsNeverSeenAgain(t *testing.T) {
 	h.run("thread-1", "run-0001", `tool vault_ask {"name":"NOTES_KEY","hosts":["`+at+`"],"why":"To read the notes."}`)
 	r := h.ask("thread-1", 1)
 	want(t, "what is needed", fmt.Sprint(r.Kind, *r.Secret), fmt.Sprint("secret", wire.Needed{Name: "NOTES_KEY", Hosts: []string{at}}))
-	for _, bad := range []string{" ", "7x9"} { // a short one couldn't be taken out of an answer
+	for _, bad := range []string{" ", "7x9", "äöü"} { // a short one couldn't be taken out of an answer
 		if status, _ := h.answer("thread-1", r, "save", bad); status != http.StatusBadRequest {
 			t.Errorf("%q was saved as a secret: %d", bad, status)
 		}

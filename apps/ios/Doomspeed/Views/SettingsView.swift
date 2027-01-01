@@ -66,7 +66,7 @@ private struct HostSection: View {
             NavigationLink { HostView(host: host) } label: { LabeledContent("Agents", value: Self.summary(fleet?.workers ?? [])) }
             // A host that is older than this page doesn't have a vault yet.
             if let vault = app.connections.vaults[host.id] {
-                NavigationLink { ConnectorsView(host: host) } label: { LabeledContent("Connectors", value: Self.summary(vault.connectors)) }
+                NavigationLink { ConnectorsView(host: host) } label: { LabeledContent("Connectors", value: vault.locked == true ? "Locked" : Self.summary(vault.connectors)) }
                 NavigationLink { VaultView(host: host) } label: { LabeledContent("Vault", value: vault.locked == true ? "Locked" : vault.secrets.isEmpty ? "Empty" : Self.count(vault.secrets.count, "secret")) }
             }
         } header: { Text(host.name) } footer: { if let problem = fleet?.problem { Text(problem.message).foregroundStyle(Theme.bad) } }

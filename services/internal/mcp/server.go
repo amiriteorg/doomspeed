@@ -197,7 +197,11 @@ func (s *Server) exchange(ctx context.Context, session, version, method string, 
 	if errors.As(err, &fault) {
 		fault.Message = string(Without([]byte(fault.Message), key, sent))
 	}
-	return Without(result, key, sent), reply.Header, err
+	clean := Without(result, key, sent)
+	if err == nil && !json.Valid(clean) { // a key like 12345 can also be a number in there
+		return nil, nil, sentence("The answer came, but it can’t be shown without showing the key.")
+	}
+	return clean, reply.Header, err
 }
 
 // send also returns the key that the server took.

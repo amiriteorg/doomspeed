@@ -65,6 +65,19 @@ import Testing
         }
     }
 
+    @Test func whatASecretTravelsOver() throws {
+        func risk(_ address: String) -> String? { Host(name: "studio", address: URL(string: address)!, device: "d").risk }
+        #expect(risk("http://studio.local:8080")?.contains("studio") == true && risk("http://192.168.1.4") != nil)
+        for safe in ["https://192.168.1.4", "https://studio.example.com", "http://127.0.0.1:8080", "http://localhost", "http://[::1]:80", "http://100.100.1.2"] { #expect(risk(safe) == nil, "\(safe)") }
+    }
+
+    /// Some servers have the project or the key in the address, and for some the last slash counts.
+    @Test func aConnectorsAddress() throws {
+        #expect(try Connector.address(" mcp.example.com/mcp/?project=a%20b ").absoluteString == "https://mcp.example.com/mcp/?project=a%20b")
+        #expect(try Connector.address("https://mcp.example.com/mcp").absoluteString == "https://mcp.example.com/mcp")
+        for bad in ["", "http://mcp.example.com/mcp", "https://me@mcp.example.com", "https://mcp.example.com/#a", "ftp://a.b"] { #expect(throws: Problem.self, "\(bad)") { try Connector.address(bad) } }
+    }
+
     @Test func connectors() {
         #expect(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=linear")!)?.problem == nil)
         #expect(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=linear&problem=It+wasn%E2%80%99t%20allowed.")!)?.problem == "It wasn’t allowed.")
@@ -156,6 +169,14 @@ import Testing
         let its = try await second.connect("At home", at: "https://127.0.0.1/other", on: second.pair(Pairing(address: server.url, key: server.key)))
         try await connections.refreshVault(of: host)
         #expect(its.name == "at-home-2" && connections.vaults[host.id]?.connectors == [changed, its])
+
+        // Nor does a key go to another server that took the name in the meantime.
+        let theirs = try #require(second.hosts.first)
+        try await second.disconnect(changed, on: theirs)
+        let another = try await second.connect("At home", at: "https://10.0.0.1/mcp", on: theirs)
+        #expect(another.name == changed.name)
+        await #expect(throws: Problem.self) { try await connections.change(changed, key: "for-the-first", on: host) }
+        #expect(connections.vaults[host.id]?.connectors == [another, its] && another.key == nil)
 
         try await connections.disconnect(its, on: host)
         try await connections.disconnect(changed, on: host)

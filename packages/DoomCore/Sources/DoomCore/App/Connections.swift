@@ -204,7 +204,11 @@ public final class Connections {
 
     @discardableResult
     public func change(_ connector: Connector, ask: Connector.Ask? = nil, isOn: Bool? = nil, key: String? = nil, on host: Host) async throws -> Connector {
-        try await keep(known(host).change(connector: connector.name, ask: ask, isOn: isOn, key: key), on: host)
+        do { return try await keep(known(host).change(connector, ask: ask, isOn: isOn, key: key), on: host) } catch let problem as Problem where problem.status == 409 {
+            // Another phone gave the name to another server.
+            try await refreshVault(of: host)
+            throw problem
+        }
     }
 
     private func keep(_ connector: Connector, on host: Host) -> Connector {
@@ -227,6 +231,7 @@ public final class Connections {
     public func finishSignIn(_ answer: ConnectorAnswer, on host: Host) async throws {
         try await refreshVault(of: host)
         if let problem = answer.problem { throw Problem(problem) }
+        if let connector = vaults[host.id]?.connectors.first(where: { $0.name == answer.name }), connector.state == .signIn { throw Problem("\(connector.title) still asks for a sign-in.") }
     }
 
     public func keep(_ secret: String, as name: String, for hosts: [String], on host: Host) async throws {

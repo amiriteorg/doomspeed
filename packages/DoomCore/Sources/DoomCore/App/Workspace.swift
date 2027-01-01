@@ -151,7 +151,7 @@ public final class Workspace {
 
     /// Asks every host for its threads. Those that were started on another phone appear here too.
     public func refresh() async {
-        await connections.refreshHosts()
+        async let all: Void = connections.refreshHosts() // threads don't wait for that
         for host in connections.hosts {
             guard let client = connections.client(for: host.id) else { continue }
             for (id, place) in untold where place == host.id { try? await tellDeleted(id, client) }
@@ -170,6 +170,7 @@ public final class Workspace {
                 threads.insert(info, at: threads.firstIndex { $0.updated <= info.updated } ?? threads.endIndex)
             }
         }
+        await all
     }
 
     /// The app is on the screen again.

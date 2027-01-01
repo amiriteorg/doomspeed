@@ -415,6 +415,30 @@ import Testing
         #expect(server.requests.filter { $0.method == "DELETE" }.count == asked)
     }
 
+    /// Threads don't wait for the vault, and a sign-in that changed nothing isn't called a success.
+    @Test func aSlowVaultAndASignInThatFails() async throws {
+        let pause = Shared(Duration.seconds(20))
+        let server = try await TestServer { request in
+            switch (request.method, request.path.split(separator: "/").last!) {
+            case ("POST", "pair"): return .json(["version": 1, "token": "t", "device": "d"])
+            case ("GET", "fleet"): return .json(["version": 1, "workers": []] as [String: Any])
+            case ("GET", "vault"):
+                let vault = #"{"connectors":[{"name":"docs","title":"Docs","host":"docs.example","ask":"changes","state":"signIn","tools":[]}],"secrets":[]}"#
+                return .init(pieces: [Data(vault.utf8)], pause: pause.withLock { $0 })
+            default: return .init(pieces: [Data("[]".utf8)])
+            }
+        }
+        let app = try launch()
+        try await pair(app, server)
+        let refreshing = Task { await app.refresh() }
+        try await until("asked for the threads") { server.requests.contains { $0.path.hasSuffix("sessions") } }
+        refreshing.cancel()
+
+        pause.withLock { $0 = .zero }
+        let host = try #require(app.connections.hosts.first), answer = try #require(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=docs")!))
+        await #expect(throws: Problem("Docs still asks for a sign-in.")) { try await app.connections.finishSignIn(answer, on: host) }
+    }
+
     /// Reading what happened long ago isn't something new.
     @Test func anOldThreadStaysOld() async throws {
         let host = FakeHost(), server = try await host.server(), app = try launch()

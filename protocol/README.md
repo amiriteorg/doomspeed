@@ -30,7 +30,7 @@ This is version 1. A field may be added. Readers leave out what they don't know.
 | `GET /v1/vault` | The connectors and secrets, with everything except their values and addresses. |
 | `PUT /v1/vault/secrets/{name}` `{value, hosts}`, `DELETE` | Saves or removes a secret. It has at least 4 characters, and other hosts need it again. |
 | `PUT /v1/connectors/{name}` `{title, url, ask, header, key}` | Adds an MCP server and asks it for its tools. 409 if there is one with this name. |
-| `PATCH /v1/connectors/{name}` `{title, ask, off, header, key}` | Changes what is given. Asks again if it has a new key or didn’t work. |
+| `PATCH /v1/connectors/{name}` `{title, ask, off, header, key, host}` | Changes what is given. 409 if `host` is given and the connector with this name is at another one. Asks again if it has a new key or didn’t work. |
 | `DELETE /v1/connectors/{name}` | Removes it with its key, and ends its sign-in with the provider. |
 | `POST /v1/connectors/{name}/signin` `{address}` | Answers with the provider's page. `address` is where the phone finds this host. The page ends at `doomspeed://connector?name=…`, with `problem` if it didn't work. |
 | `DELETE /v1/vault` | Erases all of it. The only thing that works when it is `locked`, which means that it was made with another host key. |

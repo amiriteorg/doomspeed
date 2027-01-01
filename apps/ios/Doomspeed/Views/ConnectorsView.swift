@@ -107,11 +107,11 @@ private struct NewConnector: View {
                 }
                 SecretField(title: known == nil ? "Key, if it needs one" : "Key", text: $key)
                 if let page { Link("Get a key", destination: page) }
-            } footer: { Text("The key goes into the vault on \(host.name) and from there only to this server.") }
+            } footer: { SecretNote(text: "The key goes into the vault on \(host.name) and from there only to this server.", host: host) }
             .listRowBackground(Theme.sheet)
             Section {
                 WorkButton(title: "Connect", isMain: true) {
-                    let address = try known?.address ?? Address.read(address)
+                    let address = try known?.address ?? Connector.address(address)
                     try await app.connect(known?.title ?? (name.isEmpty ? address.host() ?? "Server" : name), at: address.absoluteString, key: key, on: host)
                     dismiss()
                 }
@@ -174,7 +174,9 @@ private struct ConnectorView: View {
                     if let text = new.failure { throw Problem(text) }
                 }
                 .disabled(key.isEmpty)
-            } footer: { if connector.state == .signIn { Text("\(connector.title) doesn’t accept the old one.").foregroundStyle(Theme.bad) } }
+            } footer: {
+                if connector.state == .signIn { Text("\(connector.title) doesn’t accept the old one.").foregroundStyle(Theme.bad) } else if let risk = host.risk { Text(risk).foregroundStyle(Theme.warning) }
+            }
             .listRowBackground(Theme.sheet)
         } else if connector.state == .signIn {
             Section { WorkButton(title: "Sign in", isMain: true) { try await app.signIn(to: connector, on: host) } } footer: { if let text = connector.text { Text(text) } }

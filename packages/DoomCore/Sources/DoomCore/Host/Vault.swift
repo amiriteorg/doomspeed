@@ -90,6 +90,15 @@ public struct Connector: Sendable, Hashable, Codable, Identifiable {
         Known("vercel", "Vercel", "https://mcp.vercel.com"),
     ]
 
+    /// Reads what a person types. All of it counts: some servers have the project or the key in the address.
+    public static func address(_ text: String) throws -> URL {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text.contains("://") ? text : "https://\(text)"), url.scheme == "https", url.host()?.isEmpty == false, url.user() == nil, url.fragment() == nil else {
+            throw Problem("The address must look like https://example.com/mcp.")
+        }
+        return url
+    }
+
     /// The name that its tools get, from what a person calls it. Other names are taken.
     public static func name(for title: String, besides taken: [String]) -> String {
         let plain = title.lowercased().folding(options: .diacriticInsensitive, locale: nil)

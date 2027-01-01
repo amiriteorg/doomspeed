@@ -185,10 +185,11 @@ func (v *vault) connector(name string) (connector, error) {
 	return connector{}, errNoConnector
 }
 
-// adjustment is what the owner can change about a connector. What isn't there stays.
+// adjustment is what the owner can change about a connector. What isn't there stays. Host is the one that the phone shows:
+// under the same name there can be another one by now, and that mustn't get this one's key.
 type adjustment struct {
-	Title, Ask, Header, Key string
-	Off                     *bool
+	Title, Ask, Header, Key, Host string
+	Off                           *bool
 }
 
 // adjust changes a connector, and asks it again if it has a new key or didn't work.
@@ -201,8 +202,15 @@ func (v *vault) adjust(ctx context.Context, name string, a adjustment) (wire.Con
 	if err != nil {
 		return wire.Connector{}, err
 	}
+	is, err := v.connector(name)
+	if err != nil {
+		return wire.Connector{}, err
+	}
+	if a.Host != "" && a.Host != is.host() {
+		return wire.Connector{}, refuse(http.StatusConflict, "This name belongs to another server now.")
+	}
 	var old *mcp.Grant
-	if err := v.update(name, "", func(c *connector) {
+	if err := v.update(name, is.URL, func(c *connector) {
 		if title != "" {
 			c.Title = mcp.Visible(title)
 		}

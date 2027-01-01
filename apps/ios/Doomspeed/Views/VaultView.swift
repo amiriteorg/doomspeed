@@ -24,7 +24,7 @@ struct VaultView: View {
                     .listRowBackground(Theme.sheet)
                 }
                 Section { NavigationLink("Add a secret") { SecretView(host: host) } } footer: {
-                    Text("Agents use a secret by its name and never see it. \(host.name) asks you first and sends it only where it belongs.")
+                    Text("Agents use a secret by its name and never see it. \(host.name) asks you first, unless the thread has full access, and sends it only where it belongs.")
                 }
                 .listRowBackground(Theme.sheet)
             }
@@ -45,6 +45,20 @@ struct SecretField: View {
     @Binding var text: String
 
     var body: some View { SecureField(title, text: $text).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled() }
+}
+
+/// What becomes of a secret, and who else could read it on the way to its vault.
+struct SecretNote: View {
+    let text: String
+    let host: Host?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+            if let risk = host?.risk { Text(risk).foregroundStyle(Theme.warning) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
 }
 
 /// Writes a secret, or writes over one. Where it may go is part of it: whoever wants to change that has to know it.
@@ -71,7 +85,7 @@ private struct SecretView: View {
                 }
                 TextField("Host, such as api.example.com", text: $hosts).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecretField(title: secret == nil ? "Secret" : "New secret", text: $value)
-            } footer: { Text("It is only ever sent to this host. Separate several with commas.") }
+            } footer: { SecretNote(text: "It is only ever sent to this host. Separate several with commas.", host: host) }
             .listRowBackground(Theme.sheet)
             Section {
                 WorkButton(title: secret == nil ? "Save" : "Replace", isMain: true) {

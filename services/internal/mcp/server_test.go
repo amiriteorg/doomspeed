@@ -170,6 +170,20 @@ func TestACallThatTakesTooLong(t *testing.T) {
 	}
 }
 
+func TestAnAnswerStaysJSONWithoutTheKey(t *testing.T) {
+	_, s := start(t, func(w http.ResponseWriter, r *http.Request, id json.RawMessage, method string, params json.RawMessage) bool {
+		if method == "tools/call" {
+			reply(w, id, `{"content":[{"type":"text","text":"12345"}],"_meta":{"n":12345}}`)
+		}
+		return method == "tools/call"
+	})
+	s.Key = func(context.Context, string) (string, string, error) { return "X-Key", "12345", nil }
+	got, err := s.Call(t.Context(), "read", nil)
+	if err == nil || got != nil || Explain(err) != "The answer came, but it can’t be shown without showing the key." {
+		t.Errorf("%s %v", got, err)
+	}
+}
+
 func TestAForgottenSessionStartsAgain(t *testing.T) {
 	var sessions atomic.Int64
 	f, s := start(t, func(w http.ResponseWriter, r *http.Request, id json.RawMessage, method string, _ json.RawMessage) bool {
