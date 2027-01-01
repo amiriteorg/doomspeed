@@ -1,0 +1,38 @@
+#!/bin/sh
+# Builds what is on main and sends it to TestFlight.
+#
+#     DOOMSPEED_TEAM=<your Apple team> scripts/testflight
+#
+# Xcode has to be signed in to that team, and the app needs its entry in App Store Connect, which only a person can make.
+set -eu
+cd "$(dirname "$0")/.."
+: "${DOOMSPEED_TEAM:?is the ID of your Apple team}"
+if [ "$(git branch --show-current)" != main ] || [ -n "$(git status --porcelain)" ]; then
+	echo "Only main goes out, without changes beside it." >&2
+	exit 1
+fi
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+number=$(git rev-list --count HEAD) # Apple takes each number once, and it has to grow
+
+(cd apps/ios && xcodegen generate --quiet)
+xcodebuild -quiet -project apps/ios/Doomspeed.xcodeproj -scheme Doomspeed -configuration Release \
+	-destination generic/platform=iOS -derivedDataPath build -archivePath "$out/Doomspeed.xcarchive" \
+	DEVELOPMENT_TEAM="$DOOMSPEED_TEAM" CURRENT_PROJECT_VERSION="$number" archive
+
+cat >"$out/options.plist" <<END
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key><string>app-store-connect</string>
+	<key>destination</key><string>upload</string>
+	<key>teamID</key><string>$DOOMSPEED_TEAM</string>
+	<key>manageAppVersionAndBuildNumber</key><false/>
+</dict>
+</plist>
+END
+xcodebuild -exportArchive -archivePath "$out/Doomspeed.xcarchive" -exportOptionsPlist "$out/options.plist" \
+	-exportPath "$out" -allowProvisioningUpdates
+echo "Build $number is with Apple. It is in TestFlight once they have processed it."

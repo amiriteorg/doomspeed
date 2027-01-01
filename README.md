@@ -110,6 +110,7 @@ The coordinator can read your threads, because it keeps them. Run your own.
 make check    # every check
 make plant    # puts bugs into a copy and says which ones the checks miss
 make app      # builds the app for the simulator
+scripts/testflight   # sends what is on main to TestFlight
 ```
 
 | Where | What |
