@@ -18,7 +18,10 @@ For looks, make two versions and compare screenshots side by side, in light and 
 
 A simulator can't measure how fast the app starts: next to it, an app with one text field took 3 to 14 seconds too, because
 the simulator loads the system's libraries anew each time (31 December 2026). Measure that on a phone, under Connections,
-Speed.
+Speed, or from the Mac while the phone is unlocked:
+`xcrun xctrace record --template 'App Launch' --device <its UDID> --time-limit 3s --launch -- app.doomspeed`. An iPhone 18
+Pro Max took 109 ms from the start of the process to the first picture, in both of two tries (1 January 2027). A phone that
+locks itself leaves the recording hanging.
 
 When others use this Mac, the clock says little: one and the same version took 30 to 520 ms to send a prompt. Compare the
 main thread's processor time instead (`CLOCK_THREAD_CPUTIME_ID`), which was 17 to 19 ms each time.
