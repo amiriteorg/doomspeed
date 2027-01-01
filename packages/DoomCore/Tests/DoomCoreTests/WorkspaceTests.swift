@@ -226,6 +226,8 @@ import Testing
                 switch (request.method, request.path.split(separator: "/").last!) {
                 case ("POST", "pair"): return .json(["version": 1, "token": "t", "device": "d"])
                 case ("GET", "fleet"): return .json(["version": 1, "workers": []] as [String: Any])
+                case ("GET", "sessions"):
+                    return .init(pieces: [Data((state.withLock { $0.exists } ? #"[{"id":"listed","title":"Listed","worker":"w","agent":"a","access":"ask","created":1,"updated":1,"seq":4}]"# : "[]").utf8)])
                 case ("GET", "events"):
                     let after = Int(request.query["after"]!)!
                     return state.withLock { state in
@@ -411,6 +413,19 @@ import Testing
         let asked = server.requests.filter { $0.method == "DELETE" }.count
         await app.refresh()
         #expect(server.requests.filter { $0.method == "DELETE" }.count == asked)
+    }
+
+    /// Reading what happened long ago isn't something new.
+    @Test func anOldThreadStaysOld() async throws {
+        let host = FakeHost(), server = try await host.server(), app = try launch()
+        try await pair(app, server)
+        host.state.withLock { $0.exists = true }
+        for entry in [#""kind":"prompt","run":"old-01","text":"long ago""#, #""kind":"running","run":"old-01""#, #""kind":"text","text":"Yes.""#, #""kind":"finished""#] { host.add(entry) }
+        await app.refresh()
+        #expect(app.threads.map(\.id) == ["listed"])
+        app.select("listed")
+        try await until("it is read") { app.current.turns.count == 1 && !app.current.isRunning }
+        #expect(app.current.info.updated == Date(timeIntervalSince1970: 1_700_000_000) && app.threads[0].updated == app.current.info.updated)
     }
 
     /// What another phone asked in the same thread shows up here.
