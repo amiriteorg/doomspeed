@@ -3,6 +3,15 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## Agents push branches, and only the owner changes `main`
+
+1 January 2027. The worker has a deploy key that can write to this one repository. A rule on GitHub keeps it away from
+`main`: no push, no force push, no deletion, except by an owner of the organisation.
+
+The exception was "repository admins" first, and it let the worker's key through: to GitHub, a deploy key that can write is
+one. So a change to this rule is tried with such a key before it counts, on another branch that the rule covers for that
+moment, never on `main`.
+
 ## The app's lock is a window of its own
 
 1 January 2027. The lock is off until the owner turns it on. It asks with the system's own question, Face ID or the
