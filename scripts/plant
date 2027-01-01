@@ -80,6 +80,8 @@ BUGS = [
      "	if len(names) == 0 {", "	if len(names) < 0 {", GO),
     ("vault: the value comes back in an answer", "services/internal/mcp/without.go",
      "		if len(key) < Shortest {", "		if len(key) > Shortest {", GO),
+    ("vault: JSON in JSON hides the value", "services/internal/mcp/without.go",
+     "find(text, []byte(key), deepest)", "find(text, []byte(key), 1)", GO),
     ("vault: a cut leaves most of the value", "services/internal/coordinator/secrets.go",
      "shown = body[:end]", "shown = clean(string(all[:end]))", GO),
     ("connectors: an error says the key", "services/internal/mcp/server.go",

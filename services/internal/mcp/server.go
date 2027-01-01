@@ -195,9 +195,9 @@ func (s *Server) exchange(ctx context.Context, session, version, method string, 
 	key := sent[strings.LastIndexByte(sent, ' ')+1:] // without the word Bearer
 	var fault *Fault
 	if errors.As(err, &fault) {
-		fault.Message = string(Without([]byte(fault.Message), key, sent))
+		fault.Message = string(Without([]byte(fault.Message), key))
 	}
-	clean := Without(result, key, sent)
+	clean := Without(result, key)
 	if err == nil && !json.Valid(clean) { // a key like 12345 can also be a number in there
 		return nil, nil, sentence("The answer came, but it can’t be shown without showing the key.")
 	}
