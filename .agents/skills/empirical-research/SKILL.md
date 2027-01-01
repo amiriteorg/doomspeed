@@ -20,6 +20,13 @@ A simulator can't measure how fast the app starts: next to it, an app with one t
 the simulator loads the system's libraries anew each time (31 December 2026). Measure that on a phone, under Connections,
 Speed.
 
+When others use this Mac, the clock says little: one and the same version took 30 to 520 ms to send a prompt. Compare the
+main thread's processor time instead (`CLOCK_THREAD_CPUTIME_ID`), which was 17 to 19 ms each time.
+
+Tried and refuted on 1 January 2027: closing the list of threads without its animation (nothing moves for 245 ms, and then
+all at once, while the animated one begins after 30 ms), and letting the keyboard go one picture after the prompt is sent
+(no difference).
+
 The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
 through a thread in which an agent answered in several parts. Open one that ends with a long table ten times: one picture
 can be right by chance. Flick up in it, and look whether each picture goes on where the last one stopped.
