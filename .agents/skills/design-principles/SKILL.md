@@ -84,9 +84,12 @@ word or a tap.
 - 31 December 2026: the name stays doomspeed. It is minimal, sleek and fast. The words are like apostate's: short, plain
   and sure of themselves. Tried and turned down: a woodcut and a blackletter, a galloping horse, and a flight of light
   behind a slogan.
-- 31 December 2026: the brand kit. The icon is the split D, black on chartreuse, and white with a chartreuse tab when the
-  phone is dark. In the app there is only the winged wheel, as the background: the mark, the name and the example commands
-  were tried around it and turned down.
+- 31 December 2026: the brand kit. In the app there is only the winged wheel, as the background: the mark, the name and the
+  example commands were tried around it and turned down.
+- 1 January 2027: the mark is the speed arrow, instead of the brand kit's split D. It is black on chartreuse, and chartreuse
+  on black when the phone is dark. It is the owner's own vector, point for point: only its size and place in the icon are
+  ours. It sits below the middle, because its weight is at its top: with equal margins it looked too high. Sharp cuts,
+  shorter feathers and feathers of one length were tried and turned down.
 - 31 December 2026: the domain is doomspeed.app, so the bundle identifier is `app.doomspeed`.
 - 31 December 2026: people sign in with the accounts they have (Claude, Google, ChatGPT and more) and with keys of API
   providers. `docs/accounts.md` says which way each provider allows.

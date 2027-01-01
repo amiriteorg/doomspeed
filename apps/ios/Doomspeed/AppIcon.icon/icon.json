@@ -10,21 +10,11 @@
           "fill-specializations": [
             { "value": { "solid": "srgb:0.00000,0.00000,0.00000,1.00000" } },
             { "appearance": "dark", "value": { "solid": "srgb:0.71373,0.96078,0.00000,1.00000" } },
-            { "appearance": "tinted", "value": { "solid": "srgb:0.60000,0.60000,0.60000,1.00000" } }
-          ],
-          "glass": false,
-          "image-name": "tab.svg",
-          "name": "tab"
-        },
-        {
-          "fill-specializations": [
-            { "value": { "solid": "srgb:0.00000,0.00000,0.00000,1.00000" } },
-            { "appearance": "dark", "value": { "solid": "srgb:1.00000,1.00000,1.00000,1.00000" } },
             { "appearance": "tinted", "value": { "solid": "srgb:1.00000,1.00000,1.00000,1.00000" } }
           ],
           "glass": false,
-          "image-name": "d.svg",
-          "name": "d"
+          "image-name": "arrow.svg",
+          "name": "arrow"
         }
       ],
       "shadow": { "kind": "none", "opacity": 0 },
