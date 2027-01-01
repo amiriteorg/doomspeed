@@ -30,6 +30,15 @@ Tried and refuted on 1 January 2027: closing the list of threads without its ani
 all at once, while the animated one begins after 30 ms), and letting the keyboard go one picture after the prompt is sent
 (no difference).
 
+A sheet is a question of what iOS waits for. It moves one only when everything in it is made, and then nothing that the app
+does holds the movement up. On an iPhone 18 Pro Max a sheet with one word began 57 ms after the tap, one with a title bar and
+a list after 99, and ours after 101 to 115. Now ours start empty and are filled one step later: they are halfway after 139 to
+150 ms instead of 187 to 200, and the rows are there 5 to 10 ms earlier too (1 January 2027, three rounds in turn). The step
+is needed: with `onAppear` alone nothing changed. Look at halfway and not at the beginning, which the app can't see while it
+fills the sheet. Tried and refuted with it: making the sheet before the tap (it began after 88 to 98 ms, even when it was only
+shown again), and bringing the keyboard back one picture after a sheet closes (no difference: over a new thread the sheet
+begins to leave after about 100 ms, without a keyboard after 62).
+
 The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
 through a thread in which an agent answered in several parts. Open one that ends with a long table ten times: one picture
 can be right by chance. Flick up in it, and look whether each picture goes on where the last one stopped.

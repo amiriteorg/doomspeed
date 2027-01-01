@@ -146,6 +146,8 @@ BUGS = [
      "let over = changed.map {", "let over = [changed.max()].compactMap(\\.self).map {", SWIFT),
     ("speed: words that come together with others are lost", "packages/DoomCore/Sources/DoomCore/Net/Arrivals.swift",
      "$0 += new }", "$0 = new }", SWIFT),
+    ("speed: a sheet waits until everything in it is made", "apps/ios/Doomspeed/Views/Sheets.swift",
+     "DispatchQueue.main.async { isMoving = true }", "isMoving = true", RULES),
     ("text: a list below a table's header isn't read as one", "packages/DoomCore/Sources/DoomCore/Markdown/Markdown.swift",
      "item(trimmed) != nil && !isDivider(line)", "item(trimmed) != nil", SWIFT),
     ("text: a comment ends with its piece of the code", "packages/DoomCore/Sources/DoomCore/Markdown/CodeText.swift",
