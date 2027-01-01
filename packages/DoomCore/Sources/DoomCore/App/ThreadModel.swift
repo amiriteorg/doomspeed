@@ -210,9 +210,9 @@ public final class ThreadModel: Identifiable {
 
     // MARK: Sending
 
-    /// The screen shows sixty pictures in a second. Laying out more than that is work that nobody sees, so what comes in
-    /// between is shown together.
-    private static let picture = Duration.seconds(1) / 60
+    /// The fastest screen shows 120 pictures in a second. Laying out more than that is work that nobody sees, so what comes
+    /// in between is shown together.
+    private static let picture = Duration.seconds(1) / 120
 
     private func send(_ text: String, as run: String) {
         guard let route else { return }
