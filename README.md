@@ -142,6 +142,7 @@ make check    # every check
 make plant    # puts bugs into a copy and says which ones the checks miss
 make test-worker     # sets a worker up in a throwaway sandbox of hostile and checks what an agent can reach there
 make app      # builds the app for the simulator
+scripts/speed        # measures the app on an iPhone, one version against another
 scripts/testflight   # sends what is on main to TestFlight
 ```
 
