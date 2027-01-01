@@ -35,10 +35,11 @@ fi
 exit $failed
 END
 
-# Everybody may read the settings at first, and npm looks at what its packages could do. The token isn't a real one.
+# Everybody may read the settings at first. npm looks at what its packages could do and leaves a file if that is right, so
+# that a setup without npm fails too. The token isn't a real one.
 hostile sandbox run "$name" -i 'sh -eu' <<'END'
 mkdir /setup/bin /etc/doomspeed
-printf '#!/bin/sh\nsh /setup/check "While npm runs" || touch /tmp/too-much\nexec %s "$@"\n' "$(command -v npm)" >/setup/bin/npm
+printf '#!/bin/sh\nsh /setup/check "While npm runs" && touch /tmp/npm-is-fine\nexec %s "$@"\n' "$(command -v npm)" >/setup/bin/npm
 chmod 755 /setup/bin/npm
 printf 'DOOMSPEED_COORDINATOR=https://coordinator.invalid\nDOOMSPEED_WORKER_TOKEN=none\n' >/etc/doomspeed/worker.env
 chmod 644 /etc/doomspeed/worker.env
@@ -46,9 +47,11 @@ END
 
 failed=0
 on() { hostile sandbox run "$name" "$1" || failed=1; }
-on 'PATH=/setup/bin:$PATH sh /setup/worker.sh && test ! -e /tmp/too-much'
+setup='PATH=/setup/bin:$PATH sh /setup/worker.sh && rm /tmp/npm-is-fine'
+on "$setup"
 on 'nft add table inet other; sh /setup/check "After the setup"'
-on 'chmod 644 /etc/doomspeed/worker.env; sh /setup/worker.sh && sh /setup/check "After an update"'
+on "chmod 644 /etc/doomspeed/worker.env; $setup"
+on 'sh /setup/check "After an update"'
 hostile sandbox stop "$name"
 hostile sandbox start "$name"
 on 'sleep 3; nft add table inet other; sh /setup/check "After a restart"'
