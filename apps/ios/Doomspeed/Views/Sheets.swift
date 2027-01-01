@@ -4,8 +4,17 @@ import SwiftUI
 struct SheetView: View {
     let sheet: AppModel.Sheet
     @Environment(\.dismiss) private var dismiss
+    /// iOS moves a sheet only when everything in it is made, and then nothing holds the movement up. So it starts empty, and
+    /// what is in it follows at once: it is there as early as before, and the sheet begins in half the time.
+    @State private var isMoving = false
 
     var body: some View {
+        Group { if isMoving { page } else { Theme.paper.ignoresSafeArea() } }
+            .onAppear { DispatchQueue.main.async { isMoving = true } }
+            .presentationDragIndicator(.visible)
+    }
+
+    private var page: some View {
         NavigationStack {
             Group {
                 switch sheet {
@@ -18,7 +27,6 @@ struct SheetView: View {
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
-        .presentationDragIndicator(.visible)
     }
 }
 

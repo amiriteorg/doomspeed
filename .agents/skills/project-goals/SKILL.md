@@ -33,6 +33,7 @@ Targets for the 95th percentile, on a real iPhone. A simulator number is reporte
 | Warm start, until the composer works | 300 ms |
 | Cold start, until the composer works | 800 ms |
 | Stop, until it shows | 50 ms |
+| A sheet, until it is halfway | 160 ms |
 | Catch up after the network is back | 2 s |
 | Coordinator and worker, from a prompt to the agent | 50 ms |
 
