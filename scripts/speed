@@ -1,0 +1,64 @@
+#!/bin/sh
+# Measures the app on an iPhone, in milliseconds: starting, typing, opening threads, scrolling, sheets, and words that arrive.
+#
+#     DOOMSPEED_TEAM=<your Apple team> scripts/speed <the iPhone's UDID> [<commit>…]
+#
+# Each commit is measured twice, in turn with the others, because one run says little. Without a commit it is HEAD. All of
+# them are measured with the Speed folder of this checkout. SCENES="sheets type" measures only those.
+#
+# The app that it installs is one of its own, "speed test", with made-up threads, and is gone afterwards. doomspeed isn't
+# touched. The iPhone has to be unlocked, and stays awake. A round takes about five minutes.
+set -eu
+cd "$(dirname "$0")/.."
+: "${DOOMSPEED_TEAM:?is the ID of your Apple team}"
+phone=${1:?is the UDID of the iPhone. \"xcrun devicectl list devices\" shows it}
+shift
+[ $# -gt 0 ] || set -- HEAD
+names=
+for commit; do names="$names $(git rev-parse --short "$commit")"; done # a branch can move while this runs
+set -- $names
+
+out=$(mktemp -d)
+leave() {
+	rm -rf "$out"
+	[ -z "${installed:-}" ] || xcrun devicectl device uninstall app --device "$phone" app.doomspeed.speed >/dev/null
+}
+trap leave EXIT
+trap 'exit 1' INT TERM
+for name; do
+	here=$out/$name
+	[ ! -d "$here" ] || continue
+	mkdir "$here"
+	git archive "$name" apps/ios packages/DoomCore | tar -x -C "$here"
+	rm -rf "$here/apps/ios/Speed"
+	cp -R apps/ios/Speed "$here/apps/ios/Doomspeed/Speed"
+	sed -i '' 's/app = AppModel()/app = Speed.start()/' "$here/apps/ios/Doomspeed/DoomspeedApp.swift"
+	sed -i '' 's/BUNDLE_IDENTIFIER: app.doomspeed$/&.speed/; s/CFBundleDisplayName: doomspeed/CFBundleDisplayName: speed test/; s/CFBundleURLSchemes: \[doomspeed\]/CFBundleURLSchemes: [doomspeed-speed]/' "$here/apps/ios/project.yml"
+	# Under its own name it would replace the app that somebody uses.
+	grep -q 'BUNDLE_IDENTIFIER: app.doomspeed.speed$' "$here/apps/ios/project.yml"
+	grep -q 'Speed.start()' "$here/apps/ios/Doomspeed/DoomspeedApp.swift"
+	(cd "$here/apps/ios" && xcodegen generate --quiet)
+	echo "Building $name"
+	xcodebuild -quiet -project "$here/apps/ios/Doomspeed.xcodeproj" -scheme Doomspeed -configuration Release -destination generic/platform=iOS \
+		-derivedDataPath "$here/build" DEVELOPMENT_TEAM="$DOOMSPEED_TEAM" -allowProvisioningUpdates build >"$here/log" 2>&1 || { tail -n 20 "$here/log"; exit 1; }
+done
+
+run() {
+	xcrun devicectl device process launch --console --terminate-existing --device "$phone" \
+		--environment-variables "{\"SCENE\": \"$1\"}" app.doomspeed.speed 2>&1 | sed -n 's/^SPEED /  /p; /^ERROR/p'
+}
+
+until xcrun devicectl device info lockState --device "$phone" 2>/dev/null | grep -q 'passcodeRequired: false'; do
+	[ -n "${asked:-}" ] || echo "Please unlock the iPhone."
+	asked=yes
+	sleep 3
+done
+for round in 1 2; do
+	for name; do
+		echo "$name, round $round"
+		installed=yes
+		xcrun devicectl device install app --device "$phone" "$out/$name/build/Build/Products/Release-iphoneos/Doomspeed.app" >/dev/null
+		run prepare
+		for scene in ${SCENES:-start start start type open scroll sheets words}; do run "$scene"; done
+	done
+done

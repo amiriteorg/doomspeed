@@ -23,6 +23,14 @@ Speed, or from the Mac while the phone is unlocked:
 Pro Max took 109 ms from the start of the process to the first picture, in both of two tries (1 January 2027). A phone that
 locks itself leaves the recording hanging.
 
+Everything after the start is measured by `scripts/speed`, on an iPhone and with made-up threads: typing, opening threads,
+scrolling, sheets, and words that arrive. Give it two commits, and it measures them in turn. It installs an app of its own
+and leaves doomspeed alone. Set the iPhone's Auto-Lock to "Never" first, because it locks itself while the Mac builds.
+
+The last full run, on 2 January 2027 on an iPhone 18 Pro Max, at p95 and in both rounds: start 131 to 137 ms, a key 19 to 20,
+a local answer 21 to 26, opening a thread 24 (short) to 63 (long table), and no scrolling picture more than one late. A sheet
+was halfway after 141 to 159 ms, but the list of threads over a new thread took 168 in one round, and the goal is 160.
+
 When others use this Mac, the clock says little: one and the same version took 30 to 520 ms to send a prompt. Compare the
 main thread's processor time instead (`CLOCK_THREAD_CPUTIME_ID`), which was 17 to 19 ms each time.
 
@@ -40,8 +48,8 @@ shown again), and bringing the keyboard back one picture after a sheet closes (n
 begins to leave after about 100 ms, without a keyboard after 62).
 
 Words of an answer are shown together 120 times in a second, not 60. With a model that sends about 1,000 tokens in a second,
-a word was there after 28 to 30 ms at p95 instead of 34 to 35, and no more pictures came late. With an ordinary model nothing
-changed (iPhone 18 Pro Max, 1 January 2027, two rounds in turn). The test keeps the screen at 120 pictures in a second while
+a word was there after 27 to 30 ms at p95 instead of 34 to 36, and no more pictures came late. With an ordinary model nothing
+changed (iPhone 18 Pro Max, 2 January 2027, four rounds in turn). The test keeps the screen at 120 pictures in a second while
 it looks. Whether iOS lets it fall lower when nobody looks wasn't measured.
 
 The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
