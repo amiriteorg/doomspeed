@@ -39,6 +39,11 @@ fills the sheet. Tried and refuted with it: making the sheet before the tap (it 
 shown again), and bringing the keyboard back one picture after a sheet closes (no difference: over a new thread the sheet
 begins to leave after about 100 ms, without a keyboard after 62).
 
+Words of an answer are shown together 120 times in a second, not 60. With a model that sends about 1,000 tokens in a second,
+a word was there after 28 to 30 ms at p95 instead of 34 to 35, and no more pictures came late. With an ordinary model nothing
+changed (iPhone 18 Pro Max, 1 January 2027, two rounds in turn). The test keeps the screen at 120 pictures in a second while
+it looks. Whether iOS lets it fall lower when nobody looks wasn't measured.
+
 The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
 through a thread in which an agent answered in several parts. Open one that ends with a long table ten times: one picture
 can be right by chance. Flick up in it, and look whether each picture goes on where the last one stopped.

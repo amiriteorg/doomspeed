@@ -98,7 +98,7 @@ import Testing
         app.current.submit()
         try await until("answered") { !app.current.isRunning }
         let pictures = Double(app.measurements.summaries.first { $0.kind == .apply }?.count ?? 0)
-        #expect(pictures > 0 && pictures <= (ContinuousClock.now - start) / .seconds(1) * 60 + 1)
+        #expect(pictures > 0 && pictures <= (ContinuousClock.now - start) / .seconds(1) * 120 + 1)
         #expect(app.current.turns[0].turn.answer == words + " ")
     }
 
