@@ -210,29 +210,41 @@ func (c *Coordinator) requestWithSecrets(ctx context.Context, s *session, argume
 	ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
 	c.vault.used(names)
-	r.GetBody = nil // once is once
-	reply, err := c.vault.http.Do(r.WithContext(ctx))
+	// A server can say a secret back. It is taken out before anything is cut: a cut through it would leave the rest.
+	clean := func(text string) string {
+		return string(mcp.Without([]byte(text), append(written, slices.Collect(maps.Values(values))...)...))
+	}
+	reply, err := mcp.Do(c.vault.http, r.WithContext(ctx))
 	if err != nil {
-		return nil, refusal(host + ": " + mcp.Explain(err))
+		return nil, refusal(host + ": " + clean(mcp.Explain(err)))
 	}
 	defer reply.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(reply.Body, 1<<20))
+	all, err := io.ReadAll(io.LimitReader(reply.Body, 1<<20))
+	body := clean(string(all))
 	text := fmt.Sprintf("HTTP %d", reply.StatusCode)
 	for _, name := range []string{"Content-Type", "Location", "Link", "Retry-After", "X-Ratelimit-Remaining"} {
 		if value := reply.Header.Get(name); value != "" {
-			text += "\n" + name + ": " + value
+			text += "\n" + name + ": " + clean(value)
 		}
 	}
 	const longest = 200_000
+	shown := body
+	if len(body) > longest {
+		end := longest
+		for end > 0 && !utf8.RuneStart(body[end]) {
+			end--
+		}
+		shown = body[:end]
+	}
 	switch {
 	case err != nil:
 		text += "\n\nThe answer broke off."
-	case !utf8.Valid(body):
-		text += fmt.Sprintf("\n\n%d bytes that aren’t text.", len(body))
-	case len(body) > longest:
-		text += "\n\n" + strings.ToValidUTF8(string(body[:longest]), "") + "\n… The rest was left out."
+	case !utf8.ValidString(shown):
+		text += fmt.Sprintf("\n\n%d bytes that aren’t text.", len(all))
+	case len(shown) < len(body):
+		text += "\n\n" + shown + "\n… The rest was left out."
 	default:
-		text += "\n\n" + string(body)
+		text += "\n\n" + shown
 	}
-	return said(string(without([]byte(text), append(written, slices.Collect(maps.Values(values))...)...)), false), nil
+	return said(text, false), nil
 }

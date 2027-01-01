@@ -144,12 +144,19 @@ import Testing
         await #expect(throws: Problem.self) { try await connections.keep("sk-1", as: "not a name", for: ["api.stripe.com"], on: host) }
 
         // The host doesn't go looking in its own network.
-        let inside = try await connections.connect("At home", at: "https://127.0.0.1/mcp", key: "k", on: host)
+        let inside = try await connections.connect("At home", at: "https://127.0.0.1/mcp", key: "a-key", on: host)
         #expect(inside.name == "at-home" && inside.state == .failed && inside.text == "That address is inside a private network." && inside.key == .key)
         await #expect(throws: Problem.self) { try await connections.connect("Plain", at: "http://example.com/mcp", on: host) }
         let changed = try await connections.change(inside, ask: .always, isOn: false, on: host)
         #expect(changed.ask == .always && !changed.isOn && connections.vaults[host.id]?.connectors == [changed])
 
+        // A second phone that doesn't know of it takes nothing away.
+        let second = Connections(secrets: SecretsInMemory(), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let its = try await second.connect("At home", at: "https://127.0.0.1/other", on: second.pair(Pairing(address: server.url, key: server.key)))
+        try await connections.refreshVault(of: host)
+        #expect(its.name == "at-home-2" && connections.vaults[host.id]?.connectors == [changed, its])
+
+        try await connections.disconnect(its, on: host)
         try await connections.disconnect(changed, on: host)
         try await connections.forget(secret: "STRIPE_KEY", on: host)
         try await connections.refreshVault(of: host)

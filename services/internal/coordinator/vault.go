@@ -185,8 +185,8 @@ func (v *vault) keep(name, value string, hosts []string) error {
 	if err != nil {
 		return err
 	}
-	if value = strings.TrimSpace(value); value == "" || len(value) > 64<<10 {
-		return refuse(http.StatusBadRequest, "Enter the secret.")
+	if value = strings.TrimSpace(value); len(value) < mcp.Shortest || len(value) > 64<<10 {
+		return refuse(http.StatusBadRequest, "A secret has at least 4 characters.")
 	}
 	return v.change(func(has *contents) error {
 		has.Secrets = slices.DeleteFunc(has.Secrets, func(s secret) bool { return s.Name == name })

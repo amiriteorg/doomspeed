@@ -63,7 +63,9 @@ type notes struct {
 	mu    sync.Mutex
 	key   string // what it wants to see
 	calls []string
-	more  bool // another tool
+	more  bool          // another tool
+	fault string        // what fails, with an error that says the key
+	slow  chan struct{} // a call waits for it
 }
 
 func newNotes(t *testing.T, key string) *notes {
@@ -98,6 +100,10 @@ func (n *notes) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = json.Unmarshal(body, &m)
+	if m.Method == n.fault {
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32000, "message": "not with " + r.Header.Get("Authorization")}})
+		return
+	}
 	var result any
 	switch m.Method {
 	case "initialize":
@@ -113,6 +119,11 @@ func (n *notes) serve(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{"tools": tools}
 	case "tools/call":
 		n.calls = append(n.calls, m.Params.Name+string(m.Params.Arguments))
+		if slow := n.slow; slow != nil {
+			n.mu.Unlock()
+			<-slow
+			n.mu.Lock()
+		}
 		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": m.Params.Name + " with " + r.Header.Get("Authorization")}}}
 	default:
 		w.WriteHeader(http.StatusAccepted)
@@ -151,6 +162,7 @@ func TestAToolIsUsedOnceTheOwnerAllowsIt(t *testing.T) {
 	h, n := newHost(t), newNotes(t, "notes-key-1")
 	h.work(t.TempDir(), time.Hour)
 	want(t, "without a key", h.connect(n, "", "").State, wire.ConnectorSignIn)
+	h.must("DELETE", "/v1/connectors/notes", nil, nil)
 	c := h.connect(n, "", "notes-key-1")
 	want(t, "state", c.State, wire.ConnectorReady)
 	want(t, "tools", fmt.Sprint(c.Tools), "[{read  true} {write Write a note false}]")
@@ -163,7 +175,9 @@ func TestAToolIsUsedOnceTheOwnerAllowsIt(t *testing.T) {
 	h.run("thread-1", "run-0002", `tool notes_write {"text":"hi"}`)
 	r := h.ask("thread-1", 1)
 	want(t, "title", r.Title, "Use Notes?")
-	want(t, "subject", r.Subject, "write\n{\n  \"text\": \"hi\"\n}")
+	at := strings.TrimPrefix(n.URL, "http://")
+	want(t, "subject", r.Subject, "write on "+at+"\n{\n  \"text\": \"hi\"\n}")
+	want(t, "what always means", r.Options[1].Detail, "write on "+at+", in this thread")
 	want(t, "called before the answer", n.made(), "read{}")
 	if status, _ := h.answer("thread-1", r, "yes", ""); status != http.StatusBadRequest {
 		t.Error("a choice that isn't there was taken", status)
@@ -195,6 +209,46 @@ func TestAToolIsUsedOnceTheOwnerAllowsIt(t *testing.T) {
 	h.answer("thread-1", h.ask("thread-1", 3), "deny", "")
 	h.read("thread-1", 0, ended(5))
 	want(t, "the other server", other.made(), "")
+}
+
+func TestAServerCantSayItsKey(t *testing.T) {
+	const key = "sk-live/0123456789"
+	h, n := newHost(t), newNotes(t, key)
+	h.work(t.TempDir(), time.Hour)
+	h.connect(n, wire.AskNever, key)
+	h.open("thread-1")
+	n.fault = "tools/call"
+	h.run("thread-1", "run-0001", "tool notes_read {}")
+	want(t, "to the agent", text(h.read("thread-1", 0, ended(1))), "failed: Notes: not with Bearer •••")
+	n.fault = "tools/list"
+	var c wire.Connector
+	h.must("PATCH", "/v1/connectors/notes", map[string]string{"key": key}, &c)
+	want(t, "to the phone", c.Text, "not with Bearer •••")
+
+	// The key that was used counts, also when it isn't the connector's anymore.
+	n.fault, n.slow = "", make(chan struct{})
+	before := len(h.read("thread-1", 0, ended(1)))
+	h.run("thread-1", "run-0002", "tool notes_read {}")
+	eventually(t, "the call is there", func() bool { return n.made() != "" })
+	h.must("DELETE", "/v1/connectors/notes", nil, nil)
+	close(n.slow)
+	want(t, "after its end", text(h.read("thread-1", 0, ended(2))[before:]), "read with Bearer •••")
+}
+
+func TestAConnectorIsNeverReplaced(t *testing.T) {
+	h, n := newHost(t), newNotes(t, "")
+	c := h.connect(n, "", "")
+	if status, _ := h.call("PUT", "/v1/connectors/notes", map[string]string{"title": "Mine", "url": n.URL + "/other"}, nil); status != http.StatusConflict {
+		t.Error("another phone took its place", status)
+	}
+	var v wire.Vault
+	h.must("GET", "/v1/vault", nil, &v)
+	want(t, "connectors", fmt.Sprint(v.Connectors), fmt.Sprint([]wire.Connector{c}))
+	for key, status := range map[string]int{"abc": http.StatusBadRequest, "Bearer abc": http.StatusBadRequest, "abcd": http.StatusOK} {
+		if got, _ := h.call("PATCH", "/v1/connectors/notes", map[string]string{"key": key}, nil); got != status {
+			t.Errorf("key %q: %d", key, got)
+		}
+	}
 }
 
 func TestHowOftenAConnectorAsks(t *testing.T) {
@@ -235,8 +289,10 @@ func TestASecretIsNeverSeenAgain(t *testing.T) {
 	h.run("thread-1", "run-0001", `tool vault_ask {"name":"NOTES_KEY","hosts":["`+at+`"],"why":"To read the notes."}`)
 	r := h.ask("thread-1", 1)
 	want(t, "what is needed", fmt.Sprint(r.Kind, *r.Secret), fmt.Sprint("secret", wire.Needed{Name: "NOTES_KEY", Hosts: []string{at}}))
-	if status, _ := h.answer("thread-1", r, "save", " "); status != http.StatusBadRequest {
-		t.Error("nothing was saved as a secret", status)
+	for _, bad := range []string{" ", "7x9"} { // a short one couldn't be taken out of an answer
+		if status, _ := h.answer("thread-1", r, "save", bad); status != http.StatusBadRequest {
+			t.Errorf("%q was saved as a secret: %d", bad, status)
+		}
 	}
 	if status, body := h.answer("thread-1", r, "save", value); status != http.StatusNoContent {
 		t.Fatal(status, body)
@@ -277,13 +333,19 @@ func TestASecretIsNeverSeenAgain(t *testing.T) {
 	if strings.Count(n.made(), "/") != 1 {
 		t.Error("sent: " + n.made())
 	}
+	// A long answer is cut, and an agent can choose where.
+	run++
+	got = send(run, `{"method":"POST","url":"`+n.URL+`/a","body":"`+strings.Repeat("x", 200_000-len("/a  ")-len(value)+1)+`{{NOTES_KEY}}"}`)
+	if strings.Contains(got, value[:4]) || !strings.HasSuffix(got, "x\n… The rest was left out.") && !strings.HasSuffix(got, "•••") {
+		t.Errorf("the end: %q", got[max(0, len(got)-60):])
+	}
 
 	var vault string
 	_, vault = h.call("GET", "/v1/vault", nil, nil)
 	if !strings.Contains(vault, "NOTES_KEY") {
 		t.Error(vault)
 	}
-	journal, _ := json.Marshal(h.read("thread-1", 0, ended(7)))
+	journal, _ := json.Marshal(h.read("thread-1", 0, ended(run)))
 	stored := vault + string(journal)
 	_ = filepath.WalkDir(h.data, func(path string, d os.DirEntry, _ error) error {
 		if !d.IsDir() {
@@ -413,7 +475,7 @@ func TestTheVaultNeedsItsKey(t *testing.T) {
 	var v wire.Vault
 	h.must("GET", "/v1/vault", nil, &v)
 	want(t, "locked", fmt.Sprint(v.Locked, len(v.Connectors)), "true 0")
-	if status, _ := h.call("PUT", "/v1/vault/secrets/A_KEY", map[string]any{"value": "abc", "hosts": []string{"a.example"}}, nil); status != http.StatusConflict {
+	if status, _ := h.call("PUT", "/v1/vault/secrets/A_KEY", map[string]any{"value": "abcd", "hosts": []string{"a.example"}}, nil); status != http.StatusConflict {
 		t.Error("something was written into a locked vault", status)
 	}
 	if after, _ := os.ReadFile(file); !bytes.Equal(before, after) {

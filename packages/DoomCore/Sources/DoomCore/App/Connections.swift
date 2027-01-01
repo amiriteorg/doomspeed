@@ -190,9 +190,16 @@ public final class Connections {
     }
 
     /// Adds a connector, which then says whether it wants a sign-in.
-    public func connect(_ title: String, at address: String, key: String? = nil, as name: String? = nil, on host: Host) async throws -> Connector {
-        let name = name ?? Connector.name(for: title, besides: vaults[host.id]?.connectors.map(\.name) ?? [])
-        return try await keep(known(host).connect(name, title: title, address: address, key: key), on: host)
+    public func connect(_ title: String, at address: String, key: String? = nil, on host: Host) async throws -> Connector {
+        func add() async throws -> Connector {
+            let name = Connector.name(for: title, besides: vaults[host.id]?.connectors.map(\.name) ?? [])
+            return try await keep(known(host).connect(name, title: title, address: address, key: key), on: host)
+        }
+        do { return try await add() } catch let problem as Problem where problem.status == 409 {
+            // Another phone took the name in the meantime.
+            try await refreshVault(of: host)
+            return try await add()
+        }
     }
 
     @discardableResult

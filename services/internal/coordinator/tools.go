@@ -1,7 +1,6 @@
 package coordinator
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +23,7 @@ type offer struct {
 	list    json.RawMessage // the answer to tools/list
 	about   string          // what the server says about itself
 	tools   map[string]tool
-	version string // changes with the names of the tools. Empty when there is nothing to offer.
+	version string // changes with the names of the tools and with what they take. Empty when there is nothing to offer.
 }
 
 func (has contents) offer(locked bool) offer {
@@ -33,7 +32,7 @@ func (has contents) offer(locked bool) offer {
 		return o
 	}
 	all := slices.Clone(vaultTools)
-	var connectors []string
+	var connectors, takes []string
 	for _, c := range has.Connectors {
 		if c.Off || len(c.Tools) == 0 {
 			continue
@@ -58,6 +57,7 @@ func (has contents) offer(locked bool) offer {
 			}
 			all = append(all, line)
 			o.tools[name] = tool{c, d.Name, d.Annotations.ReadOnlyHint}
+			takes = append(takes, name+" "+string(whole["inputSchema"]))
 		}
 	}
 	list, err := json.Marshal(map[string]any{"tools": all})
@@ -68,12 +68,8 @@ func (has contents) offer(locked bool) offer {
 	if len(connectors) > 0 {
 		o.about = "The names of a connector’s tools begin with " + strings.Join(connectors, ", ") + ".\n" + aboutVault
 	}
-	names := make([]string, 0, len(o.tools))
-	for name := range o.tools {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	o.version = hash(strings.Join(names, " "))[:16]
+	slices.Sort(takes)
+	o.version = hash(strings.Join(takes, "\n"))[:16]
 	return o
 }
 
@@ -202,12 +198,13 @@ func (c *Coordinator) use(ctx context.Context, s *session, name string, argument
 	if !ok {
 		return nil, refusal("There is no such tool, or its connector was switched off.")
 	}
-	call := mcp.Shown(t.name, arguments)
+	// Which server it is belongs to what is allowed: two of them can have the same title.
+	what := t.name + " on " + t.connector.host()
 	err := c.allow(ctx, s, question{
 		always: t.connector.URL + " " + t.name, strict: t.connector.Ask == wire.AskAlways,
 		open:    t.connector.Ask == wire.AskNever || t.connector.Ask == wire.AskChanges && t.reads,
-		detail:  t.name + ", in this thread",
-		request: wire.Request{Title: "Use " + t.connector.Title + "?", Subject: call, Kind: "other"},
+		detail:  mcp.Visible(what) + ", in this thread",
+		request: wire.Request{Title: "Use " + t.connector.Title + "?", Subject: mcp.Shown(what, arguments), Kind: "other"},
 	})
 	if err != nil {
 		return nil, err
@@ -219,7 +216,7 @@ func (c *Coordinator) use(ctx context.Context, s *session, name string, argument
 	}
 	ctx, stop := context.WithTimeout(ctx, 30*time.Minute)
 	defer stop()
-	result, err := c.vault.line(now).Call(ctx, t.name, arguments)
+	result, err := c.vault.line(now).Call(ctx, t.name, arguments) // the key is out of what it says
 	var refused *mcp.Refused
 	if errors.As(err, &refused) || errors.Is(err, mcp.ErrSignIn) {
 		_ = c.vault.found(now, nil, err)
@@ -228,26 +225,7 @@ func (c *Coordinator) use(ctx context.Context, s *session, name string, argument
 	if err != nil {
 		return nil, refusal(now.Title + ": " + mcp.Explain(err))
 	}
-	if now, err = c.vault.connector(now.Name); err == nil { // with the key that was used
-		if result = without(result, strings.TrimPrefix(now.Key, "Bearer ")); now.Grant != nil {
-			result = without(result, now.Grant.Access)
-		}
-	}
 	return result, nil
-}
-
-// without takes out a key that a server sends back. It finds what is written as it was sent, or the way JSON writes it.
-func without(text []byte, keys ...string) []byte {
-	for _, key := range keys {
-		if len(key) < 4 {
-			continue
-		}
-		text = bytes.ReplaceAll(text, []byte(key), []byte("•••"))
-		if written, err := json.Marshal(key); err == nil {
-			text = bytes.ReplaceAll(text, written[1:len(written)-1], []byte("•••"))
-		}
-	}
-	return text
 }
 
 // question is what has to be known before something is done for an agent.

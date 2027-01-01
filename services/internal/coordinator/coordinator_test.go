@@ -403,3 +403,16 @@ func TestASilentWorkerIsOffline(t *testing.T) {
 		t.Fatalf("online: %v (%v)", h.worker.isOnline(), err)
 	}
 }
+
+func TestToolsHaveAVersion(t *testing.T) {
+	version := func(tool string) string {
+		return contents{Connectors: []connector{{Name: "notes", Tools: []json.RawMessage{json.RawMessage(tool)}}}}.offer(false).version
+	}
+	one := version(`{"name":"read","description":"Reads.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}}`)
+	if one != version(`{"name":"read","description":"Reads a note.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}}`) {
+		t.Error("other words started the agents again")
+	}
+	if one == version(`{"name":"read","description":"Reads.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}}}}`) {
+		t.Error("agents go on with the old arguments")
+	}
+}

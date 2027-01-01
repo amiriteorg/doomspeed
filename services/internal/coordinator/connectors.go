@@ -93,7 +93,7 @@ func validAsk(ask string) bool {
 	return ask == wire.AskChanges || ask == wire.AskAlways || ask == wire.AskNever
 }
 
-// add makes a connector, or replaces one with everything that belonged to it.
+// add makes a connector. It never takes another one's place: a second phone may not know that there is one.
 func (v *vault) add(ctx context.Context, c connector) (wire.Connector, error) {
 	if !connectorName.MatchString(c.Name) || c.Name == "vault" {
 		return wire.Connector{}, refuse(http.StatusBadRequest, "A connector’s name has small letters, digits and -.")
@@ -115,14 +115,10 @@ func (v *vault) add(ctx context.Context, c connector) (wire.Connector, error) {
 		return wire.Connector{}, err
 	}
 	c = connector{Name: c.Name, Title: mcp.Visible(c.Title), URL: address, Ask: c.Ask, Header: c.Header, Key: c.Key, State: wire.ConnectorFailed, Text: "It wasn’t asked yet."}
-	var old *mcp.Grant
 	err = v.change(func(has *contents) error {
-		has.Connectors = slices.DeleteFunc(has.Connectors, func(other connector) bool {
-			if other.Name == c.Name {
-				old = other.Grant
-			}
-			return other.Name == c.Name
-		})
+		if has.find(c.Name) != nil {
+			return refuse(http.StatusConflict, "There is a connector with this name.")
+		}
 		has.Connectors = append(has.Connectors, c)
 		slices.SortFunc(has.Connectors, func(a, b connector) int { return strings.Compare(a.Name, b.Name) })
 		delete(v.lines, c.Name)
@@ -131,7 +127,6 @@ func (v *vault) add(ctx context.Context, c connector) (wire.Connector, error) {
 	if err != nil {
 		return wire.Connector{}, err
 	}
-	v.end(old)
 	return v.look(ctx, c.Name)
 }
 
@@ -143,7 +138,7 @@ func header(name, key string) (string, string, error) {
 	if name = strings.TrimSpace(name); name == "" {
 		name = "Authorization"
 	}
-	if strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r > '~' }) || len(key) > 16<<10 || !regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`).MatchString(name) {
+	if strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r > '~' }) || len(key) > 16<<10 || len(key[strings.LastIndexByte(key, ' ')+1:]) < mcp.Shortest || !regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`).MatchString(name) {
 		return "", "", refuse(http.StatusBadRequest, "That can’t be a key.")
 	}
 	if strings.EqualFold(name, "Authorization") && !strings.Contains(key, " ") {

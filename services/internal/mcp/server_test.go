@@ -125,6 +125,51 @@ func TestACallIsNeverSentTwice(t *testing.T) {
 	}
 }
 
+func TestWhatIsSaidWhenTheLineGoesDead(t *testing.T) {
+	dead := ""
+	f, s := start(t, func(_ http.ResponseWriter, _ *http.Request, _ json.RawMessage, method string, _ json.RawMessage) bool {
+		if method == dead {
+			panic(http.ErrAbortHandler) // before any of its answer
+		}
+		return false
+	})
+	// Nothing was asked for yet, so there is nothing to wonder about.
+	dead = "initialize"
+	if _, err := s.Call(t.Context(), "pay", nil); Explain(err) != "The connection ended before the answer came." {
+		t.Errorf("at the introduction: %v", Explain(err))
+	}
+	dead = "tools/list"
+	if _, err := s.List(t.Context()); Explain(err) != "The connection ended before the answer came." {
+		t.Errorf("at the list: %v", Explain(err))
+	}
+	dead = "tools/call"
+	if _, err := s.Call(t.Context(), "pay", nil); !errors.Is(err, ErrUnknown) || Explain(err) != string(ErrUnknown) {
+		t.Errorf("at the call: %v", Explain(err))
+	}
+	if n := f.count("tools/call"); n != 1 {
+		t.Errorf("sent %d times", n)
+	}
+	// Nobody is there, so nothing can have been done.
+	f.Close()
+	if _, err := s.Call(t.Context(), "pay", nil); err == nil || errors.Is(err, ErrUnknown) {
+		t.Errorf("without a server: %v", err)
+	}
+}
+
+func TestACallThatTakesTooLong(t *testing.T) {
+	_, s := start(t, func(_ http.ResponseWriter, r *http.Request, _ json.RawMessage, method string, _ json.RawMessage) bool {
+		if method == "tools/call" {
+			<-r.Context().Done()
+		}
+		return method == "tools/call"
+	})
+	ctx, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	if _, err := s.Call(ctx, "pay", nil); Explain(err) != string(ErrUnknown) {
+		t.Error(Explain(err))
+	}
+}
+
 func TestAForgottenSessionStartsAgain(t *testing.T) {
 	var sessions atomic.Int64
 	f, s := start(t, func(w http.ResponseWriter, r *http.Request, id json.RawMessage, method string, _ json.RawMessage) bool {

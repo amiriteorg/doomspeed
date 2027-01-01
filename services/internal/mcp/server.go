@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,6 +63,34 @@ func (f *Fault) Error() string { return f.Message }
 // ErrUnknown is a line that ended after the request was sent and before its answer came.
 const ErrUnknown = sentence("The connection ended before the answer came. Whether it was done is unknown.")
 
+// lost is ErrUnknown, and what ended the connection.
+type lost struct{ cause error }
+
+func (l *lost) Error() string        { return string(ErrUnknown) }
+func (l *lost) Is(target error) bool { return target == ErrUnknown }
+func (l *lost) Unwrap() error        { return l.cause }
+
+// harmless is for a request that does nothing by itself: then there is nothing to wonder about.
+func harmless(err error) error {
+	var l *lost
+	if errors.As(err, &l) {
+		return l.cause
+	}
+	return err
+}
+
+// Do sends a request once. If that fails after there was a connection, nobody knows whether it was carried out.
+func Do(client *http.Client, r *http.Request) (*http.Response, error) {
+	var connected atomic.Bool
+	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
+	r.GetBody = nil // otherwise Go sends it again by itself when a line that was open turns out to be dead
+	reply, err := client.Do(r)
+	if err != nil && connected.Load() {
+		return nil, &lost{err}
+	}
+	return reply, err
+}
+
 // sentence is an error that people can read as it is.
 type sentence string
 
@@ -81,7 +110,7 @@ func (s *Server) List(ctx context.Context) ([]json.RawMessage, error) {
 		}
 		data, err := s.request(ctx, "tools/list", params)
 		if err != nil {
-			return nil, err
+			return nil, harmless(err)
 		}
 		var page struct {
 			Tools      []json.RawMessage
@@ -110,7 +139,7 @@ func (s *Server) request(ctx context.Context, method string, params any) (json.R
 	for again := false; ; again = true {
 		session, version, err := s.connect(ctx)
 		if err != nil {
-			return nil, err
+			return nil, harmless(err)
 		}
 		result, _, err := s.exchange(ctx, session, version, method, params)
 		// The server has forgotten the session, and did nothing with this request.
@@ -145,7 +174,7 @@ func (s *Server) connect(ctx context.Context) (session, version string, err erro
 		return "", "", errors.New("the server speaks a version of MCP that doomspeed doesn’t know")
 	}
 	s.session, s.version = header.Get("Mcp-Session-Id"), hello.ProtocolVersion
-	reply, err := s.send(ctx, s.session, s.version, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	reply, _, err := s.send(ctx, s.session, s.version, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
 	if err != nil {
 		return "", "", err
 	}
@@ -154,28 +183,34 @@ func (s *Server) connect(ctx context.Context) (session, version string, err erro
 	return s.session, s.version, nil
 }
 
-// exchange sends a request and returns its answer.
+// exchange sends a request and returns its answer, without the key if the server says it.
 func (s *Server) exchange(ctx context.Context, session, version, method string, params any) (json.RawMessage, http.Header, error) {
 	id := s.next.Add(1)
-	reply, err := s.send(ctx, session, version, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	reply, sent, err := s.send(ctx, session, version, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 	if err != nil {
 		return nil, nil, err
 	}
 	defer reply.Body.Close()
 	result, err := answer(io.LimitReader(reply.Body, limit), reply.Header.Get("Content-Type"), id)
-	return result, reply.Header, err
+	key := sent[strings.LastIndexByte(sent, ' ')+1:] // without the word Bearer
+	var fault *Fault
+	if errors.As(err, &fault) {
+		fault.Message = string(Without([]byte(fault.Message), key, sent))
+	}
+	return Without(result, key, sent), reply.Header, err
 }
 
-func (s *Server) send(ctx context.Context, session, version string, message any) (*http.Response, error) {
+// send also returns the key that the server took.
+func (s *Server) send(ctx context.Context, session, version string, message any) (reply *http.Response, sent string, err error) {
 	data, err := json.Marshal(message)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	refused, challenge := "", ""
 	for again := false; ; again = true {
 		r, err := http.NewRequestWithContext(ctx, "POST", s.URL, bytes.NewReader(data))
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
@@ -189,32 +224,30 @@ func (s *Server) send(ctx context.Context, session, version string, message any)
 		if s.Key != nil {
 			var name string
 			if name, value, err = s.Key(ctx, refused); err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			if again && value == refused {
-				return nil, &Refused{challenge} // there is no other key
+				return nil, "", &Refused{challenge} // there is no other key
 			}
 			if value != "" {
 				r.Header.Set(name, value)
 			}
 		}
-		// Otherwise Go sends a request again by itself when a line that was open turns out to be dead.
-		r.GetBody = nil
-		reply, err := s.HTTP.Do(r)
+		reply, err := Do(s.HTTP, r)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if reply.StatusCode < 300 {
-			return reply, nil
+			return reply, value, nil
 		}
 		reply.Body.Close()
 		if reply.StatusCode != http.StatusUnauthorized {
-			return nil, status(reply.StatusCode)
+			return nil, "", status(reply.StatusCode)
 		}
 		// Refused means that nothing was done, so it may be tried with a new key.
 		refused, challenge = value, reply.Header.Get("WWW-Authenticate")
 		if value == "" || again {
-			return nil, &Refused{challenge}
+			return nil, "", &Refused{challenge}
 		}
 	}
 }
@@ -239,7 +272,7 @@ func answer(body io.Reader, kind string, id int64) (json.RawMessage, error) {
 	if media, _, _ := mime.ParseMediaType(kind); media != "text/event-stream" {
 		data, err := io.ReadAll(body)
 		if err != nil {
-			return nil, ErrUnknown
+			return nil, &lost{err}
 		}
 		result, found, err := read(data)
 		if !found {
@@ -251,7 +284,7 @@ func answer(body io.Reader, kind string, id int64) (json.RawMessage, error) {
 	for r := bufio.NewReader(body); ; {
 		line, err := r.ReadBytes('\n')
 		if err != nil {
-			return nil, ErrUnknown
+			return nil, &lost{err}
 		}
 		line = bytes.TrimRight(line, "\r\n")
 		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
@@ -274,6 +307,8 @@ func Explain(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, ErrUnknown):
+		return string(ErrUnknown)
 	case errors.As(err, &words):
 		return string(words)
 	case errors.As(err, &fault):
@@ -290,6 +325,8 @@ func Explain(err error) string {
 		return "It has moved to another address."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "It didn’t answer in time."
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "The connection ended before the answer came."
 	}
 	text := err.Error()
 	// What Go says about a line has the whole address in front.

@@ -28,8 +28,8 @@ This is version 1. A field may be added. Readers leave out what they don't know.
 | `POST`, `DELETE /v1/workers/{name}/accounts/{agent}` | Starts the agent's own sign-in, or signs out. |
 | `GET`, `POST`, `DELETE /v1/signins/{id}` | Follows a sign-in, gives it the code from the provider's page, or ends it. |
 | `GET /v1/vault` | The connectors and secrets, with everything except their values and addresses. |
-| `PUT /v1/vault/secrets/{name}` `{value, hosts}`, `DELETE` | Saves or removes a secret. Other hosts need the value again. |
-| `PUT /v1/connectors/{name}` `{title, url, ask, header, key}` | Adds an MCP server, or replaces one with all that belonged to it, and asks it for its tools. |
+| `PUT /v1/vault/secrets/{name}` `{value, hosts}`, `DELETE` | Saves or removes a secret. It has at least 4 characters, and other hosts need it again. |
+| `PUT /v1/connectors/{name}` `{title, url, ask, header, key}` | Adds an MCP server and asks it for its tools. 409 if there is one with this name. |
 | `PATCH /v1/connectors/{name}` `{title, ask, off, header, key}` | Changes what is given. Asks again if it has a new key or didn’t work. |
 | `DELETE /v1/connectors/{name}` | Removes it with its key, and ends its sign-in with the provider. |
 | `POST /v1/connectors/{name}/signin` `{address}` | Answers with the provider's page. `address` is where the phone finds this host. The page ends at `doomspeed://connector?name=…`, with `problem` if it didn't work. |
