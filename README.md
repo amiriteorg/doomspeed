@@ -127,6 +127,7 @@ The vault is encrypted with a key that comes from `DOOMSPEED_KEY`, and nothing i
 - An agent has the access that the phone shows when you send. It asks first until you choose otherwise.
 - An approval counts for the one action that it shows.
 - The coordinator calls only `https://` addresses on the public internet, and never follows a redirect with a key.
+- The app can ask for Face ID when it opens. Then the app switcher shows an empty page.
 - If it can't be known whether a run ended, doomspeed says so. It never starts one again by itself.
 
 The coordinator can read your threads, because it keeps them. Run your own.

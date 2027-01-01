@@ -3,6 +3,16 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## The app's lock is a window of its own
+
+1 January 2027. The lock is off until the owner turns it on. It asks with the system's own question, Face ID or the
+passcode, when the app opens and after a minute away.
+
+It covers the app as soon as it is left, because the system takes its picture for the app switcher then. The cover is a
+separate window: anything in the app's own would be under a sheet or an alert. What is under it is also hidden from
+VoiceOver, which could reach a whole locked thread before. The Keychain keeps the keys either way, so the lock is against
+somebody who holds the unlocked phone, not against one who takes it apart.
+
 ## Agents use tools through the coordinator, and never see a key
 
 1 January 2027. An agent gets one MCP server, which is the coordinator. Behind it are the owner's connectors and the vault.

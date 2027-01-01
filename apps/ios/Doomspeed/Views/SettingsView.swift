@@ -28,6 +28,7 @@ struct SettingsView: View {
             .listRowBackground(Theme.sheet)
 
             Section {
+                LockRow(lock: app.lock)
                 NavigationLink("Speed") { SpeedView() }
                 NavigationLink("About") { AboutView() }
             } header: { Text("This iPhone") }
@@ -87,6 +88,23 @@ private struct HostSection: View {
 }
 
 // MARK: This phone
+
+/// The phone's own question when the app opens.
+private struct LockRow: View {
+    let lock: Lock
+    @State private var way: String? = "Face ID"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(way.map { "Lock with \($0)" } ?? "Lock", isOn: Binding(get: { lock.isOn }, set: { isOn in Task { await lock.turn(on: isOn) } }))
+                .tint(Theme.light)
+                .disabled(way == nil)
+            Text(way == nil ? "This iPhone has no passcode, so there is nothing to ask for." : "Asks when doomspeed opens and after a minute away. Once you leave, the app switcher shows an empty page.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .onAppear { way = Lock.way }
+    }
+}
 
 private struct SpeedView: View {
     @Environment(AppModel.self) private var app

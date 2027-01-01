@@ -11,6 +11,7 @@ final class AppModel {
     }
 
     let workspace: Workspace
+    let lock = Lock()
     var sheet: Sheet?
 
     init() {

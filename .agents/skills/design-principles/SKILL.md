@@ -75,6 +75,7 @@ word or a tap.
 - An approval that covers more than what was shown.
 - A key or token in the repository, a log, a prompt or an agent's environment.
 - An agent that can read the coordinator's keys or journals.
+- A page that is locked, but can still be heard, typed into or seen in the app switcher.
 
 ## Decided by the owner
 
