@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -145,9 +146,26 @@ type host struct {
 	token   string
 }
 
+// firmly ends connections for everybody. Go on macOS lets a program that is started at the wrong moment inherit one, and
+// closing it here then says nothing to the worker, which would wait for an answer until the agent ends. Only in this test
+// do the server and the agents begin in one process.
+type firmly struct{ net.Listener }
+
+func (l firmly) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return ending{c.(*net.TCPConn)}, nil
+}
+
+type ending struct{ *net.TCPConn }
+
+func (c ending) Close() error { _ = c.CloseWrite(); return c.TCPConn.Close() }
+
 func newHost(t *testing.T) *host {
 	h := &host{t: t, data: t.TempDir()}
-	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h.cut.Load() || h.block.Load() && r.URL.Path == "/v1/worker/events" {
 			panic(http.ErrAbortHandler)
 		}
@@ -169,6 +187,8 @@ func newHost(t *testing.T) *host {
 		}
 		(*h.handler.Load()).ServeHTTP(w, r)
 	}))
+	h.server.Listener = firmly{h.server.Listener}
+	h.server.Start()
 	t.Cleanup(func() { h.server.CloseClientConnections(); h.server.Close() })
 	h.boot()
 	var reply struct{ Token string }
