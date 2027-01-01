@@ -34,5 +34,9 @@ can be right by chance. Flick up in it, and look whether each picture goes on wh
 A test that fails before the fix proves something only if it fails for the reason that you fixed. Run the finished test
 against the old code once more.
 
+A check that fails once and then passes has found something. Build the test program (`go test -race -c`) and run a dozen
+copies side by side, with a `-test.timeout` just above what it takes: what hangs prints where every goroutine waits. Go
+writes a test's log above its `--- FAIL` line, not below. Looking for one such failure on 1 January 2027 found five causes.
+
 Ideas from posts, papers and other people's repositories are claims too. Their numbers are theirs until they are measured
 here.

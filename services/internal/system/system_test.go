@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -15,8 +16,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -41,6 +44,7 @@ func TestMain(m *testing.M) {
 
 // playAgent speaks the Agent Client Protocol. What it does is in the prompt.
 func playAgent() {
+	_ = os.WriteFile("pid", []byte(strconv.Itoa(os.Getpid())), 0o600)
 	in := bufio.NewReader(os.Stdin)
 	say := func(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
 	type object = map[string]any
@@ -51,6 +55,7 @@ func playAgent() {
 		update(object{"sessionUpdate": "agent_message_chunk", "content": object{"type": "text", "text": s}})
 	}
 	var prompt any
+	session := "new"
 	end := func(reason string) {
 		say(object{"jsonrpc": "2.0", "id": prompt, "result": object{"stopReason": reason}})
 		prompt = nil
@@ -81,6 +86,7 @@ func playAgent() {
 			}
 			say(object{"jsonrpc": "2.0", "id": m.ID, "result": object{"sessionId": "s-" + filepath.Base(m.Params.Cwd)}})
 		case "session/load":
+			session = "resumed"
 			say(object{"jsonrpc": "2.0", "id": m.ID, "result": object{}})
 		case "session/cancel":
 			if prompt != nil {
@@ -101,7 +107,7 @@ func playAgent() {
 				}
 				end("end_turn")
 			case "session":
-				text(m.Params.SessionID)
+				text(session + " " + m.Params.SessionID)
 				end("end_turn")
 			case "die":
 				text("so far")
@@ -145,9 +151,26 @@ type host struct {
 	token   string
 }
 
+// firmly ends connections for everybody. Go on macOS lets a program that is started at the wrong moment inherit one, and
+// closing it here then says nothing to the worker, which would wait for an answer until the agent ends. Only in this test
+// do the server and the agents begin in one process.
+type firmly struct{ net.Listener }
+
+func (l firmly) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return ending{c.(*net.TCPConn)}, nil
+}
+
+type ending struct{ *net.TCPConn }
+
+func (c ending) Close() error { _ = c.CloseWrite(); return c.TCPConn.Close() }
+
 func newHost(t *testing.T) *host {
 	h := &host{t: t, data: t.TempDir()}
-	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h.cut.Load() || h.block.Load() && r.URL.Path == "/v1/worker/events" {
 			panic(http.ErrAbortHandler)
 		}
@@ -169,6 +192,8 @@ func newHost(t *testing.T) *host {
 		}
 		(*h.handler.Load()).ServeHTTP(w, r)
 	}))
+	h.server.Listener = firmly{h.server.Listener}
+	h.server.Start()
 	t.Cleanup(func() { h.server.CloseClientConnections(); h.server.Close() })
 	h.boot()
 	var reply struct{ Token string }
@@ -178,7 +203,7 @@ func newHost(t *testing.T) *host {
 }
 
 func (h *host) boot() {
-	c, err := coordinator.New(coordinator.Config{Data: h.data, OwnerKey: ownerKey, WorkerToken: workerToken, Heartbeat: 200 * time.Millisecond})
+	c, err := coordinator.New(coordinator.Config{Data: h.data, OwnerKey: ownerKey, WorkerToken: workerToken})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -267,11 +292,13 @@ func (h *host) run(id, run, prompt string) {
 	h.must("POST", "/v1/sessions/"+id+"/runs", map[string]string{"id": run, "prompt": prompt}, nil)
 }
 
-// read collects entries from a number on, until the condition is met.
+// read collects entries from a number on, until the condition is met. It gives up when nothing comes for 20 seconds.
 func (h *host) read(id string, after uint64, until func([]wire.Entry) bool) []wire.Entry {
 	h.t.Helper()
-	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
+	silence := time.AfterFunc(20*time.Second, stop)
+	defer silence.Stop()
 	r, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/v1/sessions/%s/events?after=%d", h.server.URL, id, after), nil)
 	r.Header.Set("Authorization", "Bearer "+h.token)
 	reply, err := http.DefaultClient.Do(r)
@@ -297,6 +324,7 @@ func (h *host) read(id string, after uint64, until func([]wire.Entry) bool) []wi
 		if e.Kind == "live" {
 			continue
 		}
+		silence.Reset(20 * time.Second)
 		if want := after + uint64(len(out)) + 1; e.Seq != want {
 			h.t.Fatalf("entry %d came instead of %d", e.Seq, want)
 		}
@@ -451,6 +479,8 @@ func TestAShakyLineStaysQuick(t *testing.T) {
 		began := time.Now()
 		h.waitOnline("box", true)
 		slowest = max(slowest, time.Since(began))
+		// The coordinator knows of the line before the worker does, and only one that both know of can break.
+		h.must("GET", "/v1/workers/box/folders", nil, nil)
 	}
 	if slowest > 2*time.Second {
 		t.Fatalf("the worker was away for %v", slowest)
@@ -486,7 +516,7 @@ func TestTheWorkerRestartsDuringARun(t *testing.T) {
 	want(t, "reason", strings.Contains(end.Text, "unknown"), true)
 	// The agent goes on with its own session, and the prompt isn't repeated.
 	h.run("session-1", "run-0002", "session")
-	want(t, "agent's session", text(h.read("session-1", end.Seq, ended(1))), "s-"+filepath.Base(root))
+	want(t, "agent's session", text(h.read("session-1", end.Seq, ended(1))), "resumed s-"+filepath.Base(root))
 }
 
 // The worker got the prompt and died before it could say so. Whether the agent began is unknown, so it isn't sent again.
@@ -498,7 +528,7 @@ func TestAPromptIsNotSentToTwoWorkers(t *testing.T) {
 	h.read("session-1", 0, has(wire.Ready))
 	h.block.Store(true)
 	h.run("session-1", "run-0001", "mark")
-	eventually(t, "the agent did it", func() bool { _, err := os.Stat(filepath.Join(root, "marks")); return err == nil })
+	eventually(t, "the agent did it", func() bool { data, _ := os.ReadFile(filepath.Join(root, "marks")); return len(data) > 0 })
 	stop()
 	h.block.Store(false)
 	h.waitOnline("box", false)
@@ -829,18 +859,22 @@ func TestIdleAgentsAreClosedAndComeBack(t *testing.T) {
 	h.work(root, 100*time.Millisecond)
 	h.open("session-1")
 	h.run("session-1", "run-0001", "say hi")
-	h.read("session-1", 0, ended(1))
-	time.Sleep(500 * time.Millisecond)
+	first := h.read("session-1", 0, ended(1))
+	eventually(t, "the idle agent is closed", func() bool {
+		data, _ := os.ReadFile(filepath.Join(root, "pid"))
+		pid, err := strconv.Atoi(string(data))
+		return err == nil && syscall.Kill(pid, 0) != nil
+	})
 	h.run("session-1", "run-0002", "session")
-	all := h.read("session-1", 0, ended(2))
+	second := h.read("session-1", last(first).Seq, ended(1))
 	starts := 0
-	for _, e := range all {
+	for _, e := range second {
 		if e.Kind == wire.Starting {
 			starts++
 		}
 	}
-	want(t, "starts", starts, 2)
-	want(t, "text", text(all), "his-"+filepath.Base(root))
+	want(t, "starts", starts, 1)
+	want(t, "text", text(first)+text(second), "hiresumed s-"+filepath.Base(root))
 }
 
 func TestFolders(t *testing.T) {
@@ -868,7 +902,7 @@ func TestFolders(t *testing.T) {
 	// An agent works in the folder that was chosen.
 	h.must("PUT", "/v1/sessions/session-1", wire.Session{Worker: "box", Agent: "custom.fake", Access: wire.AccessAsk, Folder: "A/inner"}, nil)
 	h.run("session-1", "run-0001", "session")
-	want(t, "text", text(h.read("session-1", 0, ended(1))), "s-inner")
+	want(t, "text", text(h.read("session-1", 0, ended(1))), "new s-inner")
 }
 
 func TestOnlyPairedPhonesGetIn(t *testing.T) {
@@ -910,13 +944,16 @@ func TestOnlyPairedPhonesGetIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listening.Body.Close()
+	var other struct{ Token string }
+	h.must("POST", "/v1/pair", map[string]string{"key": ownerKey, "name": "Other"}, &other)
 	h.must("DELETE", "/v1/devices/"+devices[0].ID, nil, nil)
-	over := make(chan struct{})
-	go func() { _, _ = io.Copy(io.Discard, listening.Body); close(over) }()
-	select {
-	case <-over:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a removed phone still listens")
+	h.token = other.Token
+	h.run("session-1", "run-0001", "say secret")
+	want(t, "the other phone hears", text(h.read("session-1", 0, ended(1))), "secret")
+	defer time.AfterFunc(5*time.Second, func() { listening.Body.Close() }).Stop()
+	heard, err := io.ReadAll(listening.Body)
+	if err != nil || strings.Contains(string(heard), "secret") {
+		t.Fatalf("the removed phone heard %q (%v)", heard, err)
 	}
 	want(t, "after removal", status("GET", "/v1/fleet", paired, nil), 401)
 }

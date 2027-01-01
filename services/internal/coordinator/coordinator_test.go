@@ -1,7 +1,12 @@
 package coordinator
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -379,5 +384,22 @@ func TestNothingOfAFailedWriteIsReadLater(t *testing.T) {
 	if got := h.state().Seq; got != 2 {
 		data, _ := os.ReadFile(s.path + ".jsonl")
 		t.Fatalf("%d entries: %s", got, data)
+	}
+}
+
+// A line can be dead without either side noticing. Nobody may wait for a worker that isn't there.
+func TestASilentWorkerIsOffline(t *testing.T) {
+	h := newHost(t)
+	h.config.Heartbeat = 10 * time.Millisecond
+	server := httptest.NewServer(h.Handler())
+	defer server.Close()
+	hello, _ := json.Marshal(h.hello)
+	r, _ := http.NewRequest("POST", server.URL+"/v1/worker/connect", bytes.NewReader(hello))
+	r.Header.Set("Authorization", "Bearer "+h.config.WorkerToken)
+	reply, err := http.DefaultClient.Do(r)
+	h.must(err)
+	defer time.AfterFunc(10*time.Second, func() { reply.Body.Close() }).Stop()
+	if _, err = io.ReadAll(reply.Body); err != nil || h.worker.isOnline() {
+		t.Fatalf("online: %v (%v)", h.worker.isOnline(), err)
 	}
 }
