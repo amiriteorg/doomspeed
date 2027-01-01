@@ -3,6 +3,20 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## The first worker is a sandbox of hostile
+
+1 January 2027. It is a virtual machine that keeps its files, which is what
+[a worker needs](#agents-run-on-a-computer-of-their-own).
+After a stop, the machine was there again in 1.3 seconds, and the worker was connected 0.8 seconds into its start.
+
+In such a sandbox every process can give commands to root, over 10.0.2.15:1021 and over the gateway's port 7021. An agent
+could read the worker's token that way. So `worker.sh` lets only root use that network, except for the proxy. The rule is
+there before npm runs programs of its packages, and the worker doesn't start without it. `make test-worker` tries both
+ways. The rule can go when hostile asks who is there.
+
+There is one worker for all threads, and agents share its disk and its memory. Another sandbox with another name is
+another worker.
+
 ## A thread builds the rows near the screen, and no lazy stack
 
 1 January 2027. A lazy stack guesses how high the rows are that it hasn't built. With a table of 120 rows at the end, it

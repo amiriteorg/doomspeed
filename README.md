@@ -79,20 +79,31 @@ On hostile, from a commit that is pushed:
 5. `DOOMSPEED_KEY=… doomspeed link https://<your address>` shows the code for the phone.
 
 **A worker** needs a Linux computer or virtual machine with nothing else on it, because an agent can do whatever the
-worker's user can.
+worker's user can. `make worker` puts all that the machine needs into `build/worker`, or `make worker GOARCH=arm64` for an
+ARM processor. On a Debian one with Node.js, as root, in a copy of that directory:
 
 ```sh
-sudo useradd --create-home --shell /bin/bash doomspeed
-sudo install build/doomspeed /usr/local/bin/
-sudo install -D -m 600 /dev/stdin /etc/doomspeed/worker.env <<END
+install -D -m 600 /dev/stdin /etc/doomspeed/worker.env <<END
 DOOMSPEED_COORDINATOR=https://doomspeed.example.com
 DOOMSPEED_WORKER_TOKEN=…
+DOOMSPEED_NAME=forge
 END
-sudo cp deploy/worker.service /etc/systemd/system/doomspeed-worker.service
-sudo systemctl enable --now doomspeed-worker
+sh worker.sh
 ```
 
-Install the agents as the user `doomspeed`. Sign in to them from the app, under Connections.
+`worker.sh` installs the worker with Claude Code and Codex, and brings all three up to date when it runs again. Other
+agents are installed as the user `doomspeed`. Sign in to them from the app, under Connections.
+
+On hostile, a sandbox is such a machine. With the three settings in a file `worker.env` that only you can read:
+
+```sh
+hostile sandbox create --cpu 4 --memory 8 --disk 40 worker
+hostile sandbox run worker -i 'install -D -m 600 /dev/stdin /etc/doomspeed/worker.env' <worker.env
+make worker && tar -c -C build/worker . | hostile sandbox run worker -i 'tar -x --no-same-owner && sh worker.sh'
+```
+
+The operator has to let it reach your coordinator, `api.anthropic.com` and `platform.claude.com` for Claude Code, and
+`api.openai.com`, `auth.openai.com` and `chatgpt.com` for Codex. The disk has no copy, so agents should push their work.
 
 ## What keeps it safe
 
@@ -109,6 +120,7 @@ The coordinator can read your threads, because it keeps them. Run your own.
 ```sh
 make check    # every check
 make plant    # puts bugs into a copy and says which ones the checks miss
+make test-worker     # sets a worker up in a throwaway sandbox of hostile and checks what an agent can reach there
 make app      # builds the app for the simulator
 scripts/testflight   # sends what is on main to TestFlight
 ```

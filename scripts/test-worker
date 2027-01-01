@@ -1,0 +1,61 @@
+#!/bin/sh
+# Sets up a worker in a throwaway sandbox of hostile, brings it up to date, restarts it, and checks each time that an agent
+# there gets neither at root nor at the worker's token. Needs "hostile login".
+set -eu
+cd "$(dirname "$0")/.."
+make worker
+name=test-worker-$$
+hostile sandbox create "$name"
+trap 'hostile sandbox delete -y "$name"' EXIT
+trap 'exit 1' INT TERM
+tar -c -C build/worker . | hostile sandbox run "$name" -i 'mkdir /setup && tar -x -C /setup --no-same-owner'
+
+hostile sandbox run "$name" -i 'cat >/setup/check' <<'END'
+# check <when>: says what an agent can reach and read, and fails if that is more or less than it should.
+when=$1
+failed=0
+expect() { # yes or no, what it is about, and a command
+	want=$1 what=$2 got=yes
+	shift 2
+	"$@" >/dev/null 2>&1 || got=no
+	if [ $got = "$want" ]; then echo "ok      $when, $what: $got"; else echo "FAILED  $when, $what: $got"; failed=1; fi
+}
+reach="curl --noproxy 10.0.2.2,10.0.2.15 --silent --max-time 3"
+agent=
+[ "$(id -u)" != 0 ] || agent="runuser -u doomspeed --"
+expect no "an agent reaches root's port" $agent $reach http://10.0.2.15:1021/
+expect no "an agent reaches it through the gateway" $agent $reach http://10.0.2.2:7021/
+expect yes "an agent reaches the proxy" $agent $reach http://10.0.2.2:3128/
+expect no "an agent reads the token" $agent cat /etc/doomspeed/worker.env
+if [ -n "$agent" ]; then
+	expect yes "root reaches its port" $reach http://10.0.2.15:1021/
+	expect yes "the worker runs" systemctl is-active doomspeed-worker
+	expect yes "somebody else's firewall table is there" nft list table inet other
+fi
+exit $failed
+END
+
+# Everybody may read the settings at first. npm looks at what its packages could do and leaves a file if that is right, so
+# that a setup without npm fails too. The token isn't a real one.
+hostile sandbox run "$name" -i 'sh -eu' <<'END'
+mkdir /setup/bin /etc/doomspeed
+printf '#!/bin/sh\nsh /setup/check "While npm runs" && touch /tmp/npm-is-fine\nexec %s "$@"\n' "$(command -v npm)" >/setup/bin/npm
+chmod 755 /setup/bin/npm
+printf 'DOOMSPEED_COORDINATOR=https://coordinator.invalid\nDOOMSPEED_WORKER_TOKEN=none\n' >/etc/doomspeed/worker.env
+chmod 644 /etc/doomspeed/worker.env
+END
+
+failed=0
+on() { hostile sandbox run "$name" "$1" || failed=1; }
+setup='PATH=/setup/bin:$PATH sh /setup/worker.sh && rm /tmp/npm-is-fine'
+on "$setup"
+on 'nft add table inet other; sh /setup/check "After the setup"'
+on "chmod 644 /etc/doomspeed/worker.env; $setup"
+on 'sh /setup/check "After an update"'
+hostile sandbox stop "$name"
+hostile sandbox start "$name"
+on 'sleep 3; nft add table inet other; sh /setup/check "After a restart"'
+# An update of its package does this, and it takes every rule away.
+on 'systemctl restart nftables; sleep 1; nft add table inet other; sh /setup/check "After the firewall restarts"'
+on 'systemctl restart nftables; sleep 1; nft add table inet other; sh /setup/check "And once more"'
+exit $failed

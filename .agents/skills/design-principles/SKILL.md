@@ -97,4 +97,3 @@ word or a tap.
 Don't settle this silently.
 
 - Whether iOS 26 is an acceptable minimum. It is what the code assumes.
-- Where the first worker runs.
