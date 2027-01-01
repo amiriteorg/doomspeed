@@ -1,4 +1,4 @@
-.PHONY: check go swift lander linux plant app
+.PHONY: check go swift lander linux plant app worker
 
 # Every check. The lander runs this on exactly what main would become.
 check: go swift lander
@@ -28,3 +28,8 @@ plant:
 app:
 	cd apps/ios && xcodegen generate --quiet
 	xcodebuild -project apps/ios/Doomspeed.xcodeproj -scheme Doomspeed -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
+
+# What a worker's machine needs, in build/worker. README.md says what to do with it.
+worker:
+	cd services && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o ../build/worker/doomspeed ./cmd/doomspeed
+	cp deploy/worker.sh deploy/worker.service build/worker/
