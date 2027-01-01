@@ -45,3 +45,21 @@ func TestTheContract(t *testing.T) {
 		t.Errorf("only %d kinds", len(seen))
 	}
 }
+
+func TestTheVaultsContract(t *testing.T) {
+	data, err := os.ReadFile("../../../protocol/vault.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vault Vault
+	var plain, back any
+	if err := json.Unmarshal(data, &vault); err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(data, &plain)
+	again, _ := json.Marshal(vault)
+	_ = json.Unmarshal(again, &back)
+	if !reflect.DeepEqual(plain, back) {
+		t.Errorf("%v became %v", plain, back)
+	}
+}

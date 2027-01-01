@@ -35,6 +35,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: doomspeed
+        CFBundleName: doomspeed
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
@@ -52,3 +53,4 @@ targets:
           # A server at home has no certificate. Everything else has to be encrypted.
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: doomspeed connects to hosts and model servers on your network that you add yourself.
+        NSFaceIDUsageDescription: doomspeed can ask for Face ID when it opens, if you turn that on.

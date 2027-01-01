@@ -64,8 +64,42 @@ public final class HostClient: Sendable {
 
     public func cancel(_ session: String) async throws { try await tell("POST", ["v1", "sessions", session, "cancel"]) }
 
-    public func answer(_ request: String, with option: String, in session: String) async throws {
-        try await tell("POST", ["v1", "sessions", session, "answer"], ["request": request, "option": option])
+    /// `secret` is what was typed, if the request is for that. The host keeps it, and only its vault.
+    public func answer(_ request: String, with option: String, secret: String? = nil, in session: String) async throws {
+        try await tell("POST", ["v1", "sessions", session, "answer"], ["request": request, "option": option, "secret": secret ?? ""])
+    }
+
+    // MARK: The vault
+
+    public func vault() async throws -> Vault { try await send("GET", ["v1", "vault"]) }
+    public func eraseVault() async throws { try await tell("DELETE", ["v1", "vault"]) }
+
+    public func keep(_ secret: String, as name: String, for hosts: [String]) async throws {
+        struct Body: Encodable { let value: String; let hosts: [String] }
+        try await tell("PUT", ["v1", "vault", "secrets", name], Body(value: secret, hosts: hosts))
+    }
+
+    public func forget(secret name: String) async throws { try await tell("DELETE", ["v1", "vault", "secrets", name]) }
+
+    /// Answers when the host has asked the server for its tools.
+    public func connect(_ name: String, title: String, address: String, key: String? = nil) async throws -> Connector {
+        try await send("PUT", ["v1", "connectors", name], ["title": title, "url": address, "key": key ?? ""])
+    }
+
+    /// Without any change, the host tries again if the connector didn't work.
+    public func change(_ connector: Connector, title: String? = nil, ask: Connector.Ask? = nil, isOn: Bool? = nil, key: String? = nil) async throws -> Connector {
+        struct Body: Encodable { let title, ask, key: String?; let off: Bool?; let host: String }
+        return try await send("PATCH", ["v1", "connectors", connector.name], Body(title: title, ask: ask?.rawValue, key: key, off: isOn.map { !$0 }, host: connector.host))
+    }
+
+    public func disconnect(_ name: String) async throws { try await tell("DELETE", ["v1", "connectors", name]) }
+
+    /// The page on which the person lets the host in. It ends with a `ConnectorAnswer`.
+    public func signIn(connector name: String) async throws -> URL {
+        struct Answer: Decodable { let page: URL }
+        let answer: Answer = try await send("POST", ["v1", "connectors", name, "signin"], ["address": address.absoluteString])
+        guard answer.page.scheme == "https" || Address.isLocal(answer.page.host() ?? "") else { throw Problem("The sign-in page isn’t encrypted.") }
+        return answer.page
     }
 
     // MARK: Accounts of agents
@@ -167,7 +201,7 @@ public final class HostClient: Sendable {
         Problem(JSON(data: data)?["error"].string ?? ([502, 503, 504].contains(status) ? "\(name) isn’t running." : "\(name) answered with error \(status)."), status: status)
     }
 
-    private func answer(_ method: String, _ path: [String], _ body: [String: String]?, _ query: [String: String]) async throws -> Data {
+    private func answer(_ method: String, _ path: [String], _ body: (any Encodable)?, _ query: [String: String]) async throws -> Data {
         var request = request(method, path, query: query)
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
@@ -178,12 +212,12 @@ public final class HostClient: Sendable {
         return data
     }
 
-    private func send<T: Decodable>(_ method: String, _ path: [String], _ body: [String: String]? = nil, query: [String: String] = [:]) async throws -> T {
+    private func send<T: Decodable>(_ method: String, _ path: [String], _ body: (any Encodable)? = nil, query: [String: String] = [:]) async throws -> T {
         let data = try await answer(method, path, body, query)
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw Problem("\(name) isn’t a doomspeed host, or a newer one than this app knows.") }
     }
 
-    private func tell(_ method: String, _ path: [String], _ body: [String: String]? = nil) async throws { _ = try await answer(method, path, body, [:]) }
+    private func tell(_ method: String, _ path: [String], _ body: (any Encodable)? = nil) async throws { _ = try await answer(method, path, body, [:]) }
 
     /// `silence` is how long nothing may arrive. The host sends an empty line more often than that.
     private func stream(_ path: [String], query: [String: String] = [:], silence: TimeInterval, onPayloads: ([Data]) throws -> Void) async throws {

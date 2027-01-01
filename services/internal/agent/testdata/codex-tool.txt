@@ -1,0 +1,18 @@
+<INIT "method":"initialize"
+> {"id":$INIT,"result":{}}
+< "method":"initialized"
+<THREAD "method":"thread/start"
+<MODELS "method":"model/list"
+> {"id":$MODELS,"result":{"data":[]}}
+> {"id":$THREAD,"result":{"thread":{"id":"t1"},"model":"m"}}
+<TURN "method":"turn/start"
+> {"id":$TURN,"result":{"turn":{"id":"u1","status":"inProgress"}}}
+> {"method":"mcpServer/elicitation/request","id":0,"params":{"threadId":"t1","turnId":"u1","serverName":"notes","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"write_note","tool_params":{"text":"hi"}},"message":"Allow the notes MCP server to run tool \"write_note\"?","requestedSchema":{"type":"object","properties":{}}}}
+< "result":{"action":"accept","content":{}}
+> {"method":"mcpServer/elicitation/request","id":1,"params":{"threadId":"t1","turnId":"u1","serverName":"notes","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"write_note","tool_params":{"text":"ho"}},"message":"","requestedSchema":{"type":"object","properties":{}}}}
+< "result":{"_meta":{"persist":"session"},"action":"accept","content":{}}
+> {"method":"mcpServer/elicitation/request","id":2,"params":{"threadId":"t1","turnId":"u1","serverName":"notes","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"wipe","tool_params":{}},"message":"","requestedSchema":{"type":"object","properties":{}}}}
+< "action":"decline"
+> {"method":"mcpServer/elicitation/request","id":3,"params":{"threadId":"t1","turnId":"u1","serverName":"notes","mode":"form","_meta":null,"message":"Your name?","requestedSchema":{"type":"object","properties":{"name":{"type":"string"}}}}}
+< "action":"decline"
+> {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed","error":null}}}

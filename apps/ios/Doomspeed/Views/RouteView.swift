@@ -44,7 +44,7 @@ struct RouteView: View {
             if !query.isEmpty, !hasMatch { Text("Nothing by that name").foregroundStyle(.secondary).listRowBackground(Color.clear) }
             if query.isEmpty {
                 Section {
-                    NavigationLink { ConnectionsView() } label: { Text(connections.isEmpty ? "Connect an account, key or host" : "Connections").fontWeight(connections.isEmpty ? .semibold : .regular) }
+                    NavigationLink { SettingsView() } label: { Text(connections.isEmpty ? "Connect an account, key or host" : "Settings").fontWeight(connections.isEmpty ? .semibold : .regular) }
                 } footer: {
                     if connections.isEmpty { Text("Sign in with ChatGPT or OpenRouter, add a provider’s key, or pair with a host that runs Claude Code, Codex, Gemini and other agents.") }
                 }

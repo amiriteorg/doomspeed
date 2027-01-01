@@ -128,7 +128,7 @@ func TestWhatWasPromisedSurvivesARestart(t *testing.T) {
 		"a stop":   {(*host).begin, func(h *host) error { return h.cancel("thread-1") }, "cancel thread-1 run-00001"},
 		"a delete": {(*host).begin, func(h *host) error { return h.delete("thread-1") }, "close thread-1 "},
 		"an answer": {func(h *host) { h.begin(); h.must(h.say(1, question)) },
-			func(h *host) error { return h.answer("thread-1", "q", "no") }, "answer thread-1 qno"},
+			func(h *host) error { return h.answer("thread-1", "q", "no", "") }, "answer thread-1 qno"},
 		"less access": {(*host).begin, func(h *host) error { return h.adjust("thread-1", "", wire.AccessEdits, "") }, "access thread-1 edits"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -401,5 +401,18 @@ func TestASilentWorkerIsOffline(t *testing.T) {
 	defer time.AfterFunc(10*time.Second, func() { reply.Body.Close() }).Stop()
 	if _, err = io.ReadAll(reply.Body); err != nil || h.worker.isOnline() {
 		t.Fatalf("online: %v (%v)", h.worker.isOnline(), err)
+	}
+}
+
+func TestToolsHaveAVersion(t *testing.T) {
+	version := func(tool string) string {
+		return contents{Connectors: []connector{{Name: "notes", Tools: []json.RawMessage{json.RawMessage(tool)}}}}.offer(false).version
+	}
+	one := version(`{"name":"read","description":"Reads.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}}`)
+	if one != version(`{"name":"read","description":"Reads a note.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}}`) {
+		t.Error("other words started the agents again")
+	}
+	if one == version(`{"name":"read","description":"Reads.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}}}}`) {
+		t.Error("agents go on with the old arguments")
 	}
 }

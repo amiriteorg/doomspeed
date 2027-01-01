@@ -64,6 +64,30 @@ import Testing
             #expect(Pairing(link: URL(string: bad)!) == nil, "\(bad)")
         }
     }
+
+    @Test func whatASecretTravelsOver() throws {
+        func risk(_ address: String) -> String? { Host(name: "studio", address: URL(string: address)!, device: "d").risk }
+        #expect(risk("http://studio.local:8080")?.contains("studio") == true && risk("http://192.168.1.4") != nil)
+        for safe in ["https://192.168.1.4", "https://studio.example.com", "http://127.0.0.1:8080", "http://localhost", "http://[::1]:80", "http://100.100.1.2"] { #expect(risk(safe) == nil, "\(safe)") }
+    }
+
+    /// Some servers have the project or the key in the address, and for some the last slash counts.
+    @Test func aConnectorsAddress() throws {
+        #expect(try Connector.address(" mcp.example.com/mcp/?project=a%20b ").absoluteString == "https://mcp.example.com/mcp/?project=a%20b")
+        #expect(try Connector.address("https://mcp.example.com/mcp").absoluteString == "https://mcp.example.com/mcp")
+        for bad in ["", "http://mcp.example.com/mcp", "https://me@mcp.example.com", "https://mcp.example.com/#a", "ftp://a.b"] { #expect(throws: Problem.self, "\(bad)") { try Connector.address(bad) } }
+    }
+
+    @Test func connectors() {
+        #expect(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=linear")!)?.problem == nil)
+        #expect(ConnectorAnswer(link: URL(string: "doomspeed://connector?name=linear&problem=It+wasn%E2%80%99t%20allowed.")!)?.problem == "It wasn’t allowed.")
+        #expect(ConnectorAnswer(link: URL(string: "https://connector?name=linear")!) == nil)
+        for (title, name) in ["Linear": "linear-2", "My Wiki 2": "my-wiki-2", "Büro": "buro", "1Password": "t-1password", "工具": "tools", "Vault": "vault-2", String(repeating: "a", count: 90): String(repeating: "a", count: 24)] {
+            #expect(Connector.name(for: title, besides: ["linear"]) == name)
+        }
+        for (text, name) in ["DEPLOY_TOKEN": "DEPLOY_TOKEN", "deploy token": "DEPLOY_TOKEN", "1é-key2": "E_KEY2", "工": "", String(repeating: "a", count: 90): String(repeating: "A", count: 64)] { #expect(Vault.Secret.name(for: text) == name) }
+        #expect(Connector.known.allSatisfy { $0.address.scheme == "https" && Connector.name(for: $0.id, besides: []) == $0.id })
+    }
 }
 
 #if os(macOS)
@@ -120,6 +144,45 @@ import Testing
         #expect(state.run == nil && state.folder == "project" && state.seq >= thread.info.synced)
         try await host.removeDevice(device)
         await #expect(throws: Problem.self) { try await host.fleet() }
+    }
+
+    @MainActor @Test func theVault() async throws {
+        let server = try await Server.start()
+        defer { server.stop() }
+        let connections = Connections(secrets: SecretsInMemory(), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let host = try await connections.pair(Pairing(address: server.url, key: server.key))
+
+        try await connections.keep("sk-1", as: "STRIPE_KEY", for: ["API.stripe.com"], on: host)
+        #expect(connections.vaults[host.id]?.secrets.map(\.hosts) == [["api.stripe.com"]])
+        await #expect(throws: Problem.self) { try await connections.keep("sk-1", as: "STRIPE_KEY", for: ["*.stripe.com"], on: host) }
+        await #expect(throws: Problem.self) { try await connections.keep("sk-1", as: "not a name", for: ["api.stripe.com"], on: host) }
+
+        // The host doesn't go looking in its own network.
+        let inside = try await connections.connect("At home", at: "https://127.0.0.1/mcp", key: "a-key", on: host)
+        #expect(inside.name == "at-home" && inside.state == .failed && inside.text == "That address is inside a private network." && inside.key == .key)
+        await #expect(throws: Problem.self) { try await connections.connect("Plain", at: "http://example.com/mcp", on: host) }
+        let changed = try await connections.change(inside, ask: .always, isOn: false, on: host)
+        #expect(changed.ask == .always && !changed.isOn && connections.vaults[host.id]?.connectors == [changed])
+
+        // A second phone that doesn't know of it takes nothing away.
+        let second = Connections(secrets: SecretsInMemory(), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let its = try await second.connect("At home", at: "https://127.0.0.1/other", on: second.pair(Pairing(address: server.url, key: server.key)))
+        try await connections.refreshVault(of: host)
+        #expect(its.name == "at-home-2" && connections.vaults[host.id]?.connectors == [changed, its])
+
+        // Nor does a key go to another server that took the name in the meantime.
+        let theirs = try #require(second.hosts.first)
+        try await second.disconnect(changed, on: theirs)
+        let another = try await second.connect("At home", at: "https://10.0.0.1/mcp", on: theirs)
+        #expect(another.name == changed.name)
+        await #expect(throws: Problem.self) { try await connections.change(changed, key: "for-the-first", on: host) }
+        #expect(connections.vaults[host.id]?.connectors == [another, its] && another.key == nil)
+
+        try await connections.disconnect(its, on: host)
+        try await connections.disconnect(changed, on: host)
+        try await connections.forget(secret: "STRIPE_KEY", on: host)
+        try await connections.refreshVault(of: host)
+        #expect(connections.vaults[host.id] == Vault())
     }
 }
 

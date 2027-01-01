@@ -17,6 +17,8 @@ public final class Connections {
     /// The models of each provider as they were last listed.
     public private(set) var models: [String: [Model]]
     public private(set) var fleets: [String: Fleet] = [:]
+    /// What each host keeps for its agents, as it last said.
+    public private(set) var vaults: [String: Vault] = [:]
     public private(set) var chatGPTAccount: ChatGPT.Account?
 
     @ObservationIgnored public let chatGPT: ChatGPT
@@ -150,6 +152,7 @@ public final class Connections {
         let client = client(for: host)
         hosts.removeAll { $0.id == host.id }
         fleets[host.id] = nil
+        vaults[host.id] = nil
         clients[host.id] = nil
         defaults.set(value: hosts, "hosts")
         try secrets.write(nil, host.secret)
@@ -167,8 +170,83 @@ public final class Connections {
         } catch { fleets[host.id]?.isLoading = false }
     }
 
+    /// Everything about the hosts, at the same time.
     public func refreshHosts() async {
-        await withTaskGroup(of: Void.self) { group in for host in hosts { group.addTask { await self.refresh(host) } } }
+        await withTaskGroup(of: Void.self) { group in
+            for host in hosts {
+                group.addTask { await self.refresh(host) }
+                group.addTask { try? await self.refreshVault(of: host) }
+            }
+        }
+    }
+
+    // MARK: The vaults of hosts
+
+    public func refreshVault(of host: Host) async throws { vaults[host.id] = try await known(host).vault() }
+
+    private func known(_ host: Host) throws -> HostClient {
+        guard let client = client(for: host) else { throw Problem("Pair with this host again.") }
+        return client
+    }
+
+    /// Adds a connector, which then says whether it wants a sign-in.
+    public func connect(_ title: String, at address: String, key: String? = nil, on host: Host) async throws -> Connector {
+        func add() async throws -> Connector {
+            let name = Connector.name(for: title, besides: vaults[host.id]?.connectors.map(\.name) ?? [])
+            return try await keep(known(host).connect(name, title: title, address: address, key: key), on: host)
+        }
+        do { return try await add() } catch let problem as Problem where problem.status == 409 {
+            // Another phone took the name in the meantime.
+            try await refreshVault(of: host)
+            return try await add()
+        }
+    }
+
+    @discardableResult
+    public func change(_ connector: Connector, ask: Connector.Ask? = nil, isOn: Bool? = nil, key: String? = nil, on host: Host) async throws -> Connector {
+        do { return try await keep(known(host).change(connector, ask: ask, isOn: isOn, key: key), on: host) } catch let problem as Problem where problem.status == 409 {
+            // Another phone gave the name to another server.
+            try await refreshVault(of: host)
+            throw problem
+        }
+    }
+
+    private func keep(_ connector: Connector, on host: Host) -> Connector {
+        var vault = vaults[host.id] ?? Vault()
+        vault.connectors.removeAll { $0.name == connector.name }
+        vault.connectors.append(connector)
+        vault.connectors.sort { $0.name < $1.name }
+        vaults[host.id] = vault
+        return connector
+    }
+
+    public func disconnect(_ connector: Connector, on host: Host) async throws {
+        try await known(host).disconnect(connector.name)
+        vaults[host.id]?.connectors.removeAll { $0.name == connector.name }
+    }
+
+    public func signInPage(for connector: Connector, on host: Host) async throws -> URL { try await known(host).signIn(connector: connector.name) }
+
+    /// Called when the person came back from the page.
+    public func finishSignIn(_ answer: ConnectorAnswer, on host: Host) async throws {
+        try await refreshVault(of: host)
+        if let problem = answer.problem { throw Problem(problem) }
+        if let connector = vaults[host.id]?.connectors.first(where: { $0.name == answer.name }), connector.state == .signIn { throw Problem("\(connector.title) still asks for a sign-in.") }
+    }
+
+    public func keep(_ secret: String, as name: String, for hosts: [String], on host: Host) async throws {
+        try await known(host).keep(secret, as: name, for: hosts)
+        try await refreshVault(of: host)
+    }
+
+    public func forget(secret name: String, on host: Host) async throws {
+        try await known(host).forget(secret: name)
+        vaults[host.id]?.secrets.removeAll { $0.name == name }
+    }
+
+    public func eraseVault(of host: Host) async throws {
+        try await known(host).eraseVault()
+        vaults[host.id] = Vault()
     }
 }
 

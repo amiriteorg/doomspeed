@@ -9,12 +9,13 @@ struct Composer: View {
     @Namespace private var glass
     @State private var isFocused = false
     @State private var sent = 0
+    private var host: Host? { if case .agent(let route) = thread.route { app.connections.host(route.host) } else { nil } }
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 if let request = thread.approvals.first {
-                    ApprovalPanel(request: request, count: thread.approvals.count, isDeciding: thread.deciding.contains(request.id)) { thread.answer(request, with: $0) }
+                    ApprovalPanel(request: request, count: thread.approvals.count, host: host, isDeciding: thread.deciding.contains(request.id)) { thread.answer(request, with: $0, secret: $1) }
                         .id(request.id)
                         .glassEffect(.regular, in: .rect(cornerRadius: Theme.glass, style: .continuous))
                         .glassEffectID("request", in: glass)
@@ -171,7 +172,7 @@ private struct AgentProblem: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.bad) }
-            Button("Open Connections") { app.sheet = .connections }.fontWeight(.semibold).frame(minHeight: 32)
+            Button("Open Settings") { app.sheet = .settings }.fontWeight(.semibold).frame(minHeight: 32)
         }
         .font(.subheadline)
         .padding(16)
@@ -184,8 +185,11 @@ private struct AgentProblem: View {
 private struct ApprovalPanel: View {
     let request: Approval
     let count: Int
+    let host: Host?
     let isDeciding: Bool
-    let decide: (Approval.Option) -> Void
+    let decide: (Approval.Option, _ secret: String?) -> Void
+    /// Gone with this panel. It is never part of the thread.
+    @State private var secret = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -194,7 +198,7 @@ private struct ApprovalPanel: View {
                 Spacer(minLength: 8)
                 if count > 1 { Text("1 of \(count)").font(.footnote).foregroundStyle(.secondary) }
             }
-            if !request.subject.isEmpty || !request.changes.isEmpty {
+            if let needed = request.secret { self.needed(needed) } else if !request.subject.isEmpty || !request.changes.isEmpty {
                 ViewThatFits(in: .vertical) {
                     details
                     ScrollView { details }.frame(maxHeight: 260)
@@ -202,7 +206,7 @@ private struct ApprovalPanel: View {
                 .frame(maxHeight: 260)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if request.isPermission { permission } else { choices }
+            if request.secret != nil { saving } else if request.isPermission { permission } else { choices }
         }
         .padding(16)
         .disabled(isDeciding)
@@ -228,6 +232,34 @@ private struct ApprovalPanel: View {
         }
     }
 
+    /// Where it goes is what the person decides about, so that is what stands out. The reason is only what the agent says.
+    private func needed(_ needed: Approval.Needed) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Over the keyboard, with large text, this is what gets shorter.
+            if !request.subject.isEmpty { Text("“\(request.subject)”").font(.subheadline).foregroundStyle(.secondary).lineLimit(6).layoutPriority(-1) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("It will only be sent to").font(.footnote).foregroundStyle(.secondary)
+                ForEach(needed.hosts, id: \.self) { Text($0).font(.system(.body, design: .monospaced).weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+            }
+            .accessibilityElement(children: .combine)
+            SecretField(title: "Paste or type it", text: $secret)
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Theme.sheet, in: .rect(cornerRadius: Theme.panel, style: .continuous))
+                .accessibilityIdentifier("secret")
+            SecretNote(text: needed.replaces == true ? "It replaces the one in the vault. The agent never sees it." : "It goes into the vault. The agent never sees it.", host: host).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var saving: some View {
+        HStack(spacing: 8) {
+            ForEach(request.options.filter { $0.role == .deny }) { option in button(option, name: option.label) }
+            ForEach(request.options.filter { $0.role == .allow }) { option in
+                let isReady = !secret.allSatisfy(\.isWhitespace)
+                button(option, name: option.label, isMain: isReady).disabled(!isReady)
+            }
+        }
+    }
+
     private var permission: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -244,7 +276,7 @@ private struct ApprovalPanel: View {
     }
 
     private func button(_ option: Approval.Option, name: String, isMain: Bool = false) -> some View {
-        Button { decide(option) } label: {
+        Button { decide(option, request.secret != nil && option.role == .allow ? secret : nil) } label: {
             VStack(spacing: 1) {
                 Text(name).font(.subheadline.weight(.semibold))
                 if !option.detail.isEmpty { Text(option.detail).font(.caption).foregroundStyle(isMain ? AnyShapeStyle(Theme.onAccent.opacity(0.8)) : AnyShapeStyle(.secondary)) }

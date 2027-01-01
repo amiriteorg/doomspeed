@@ -1,26 +1,48 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
+	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
 )
 
 // codex is Codex, over its app-server protocol.
 type codex struct {
-	launch Launch
-	emit   Emit
-	rpc    *rpc
+	launch  Launch
+	toolbox string // the address of our tools
+	emit    Emit
+	rpc     *rpc
 
 	mu            sync.Mutex
 	model, access string
 	thread, turn  string
 	wantsStop     bool
-	requests      map[string]any
+	requests      map[string]codexRequest
 	// Reasoning arrives as summaries, raw text or both. Show whichever comes first.
 	thoughts string
+}
+
+type codexRequest struct {
+	id any
+	// tool says that it is about a server's tool, which has answers of its own.
+	tool bool
+}
+
+func (r codexRequest) answer(option string) object {
+	switch {
+	case !r.tool:
+		return object{"decision": option}
+	case option == "acceptForSession":
+		return object{"action": "accept", "content": object{}, "_meta": object{"persist": "session"}}
+	case option == "accept":
+		return object{"action": "accept", "content": object{}}
+	}
+	return object{"action": option}
 }
 
 func codexPolicy(access string) (approval, sandbox string, policy object) {
@@ -34,7 +56,7 @@ func codexPolicy(access string) (approval, sandbox string, policy object) {
 }
 
 func (c *codex) Start(resume string) (wire.Info, error) {
-	c.requests = map[string]any{}
+	c.requests = map[string]codexRequest{}
 	r, err := startRPC(c.launch, []string{"app-server"}, c.receive, func(complaint string) { c.emit(wire.Event{Kind: gone, Text: complaint}) })
 	if err != nil {
 		return wire.Info{}, err
@@ -62,6 +84,9 @@ func (c *codex) Start(resume string) (wire.Info, error) {
 	params := object{"cwd": c.launch.Dir, "approvalPolicy": approval, "sandbox": sandbox}
 	if c.model != "" {
 		params["model"] = c.model
+	}
+	if c.toolbox != "" {
+		params["config"] = object{"mcp_servers": object{server: object{"url": c.toolbox, "tool_timeout_sec": patience / 1000, "default_tools_approval_mode": "approve"}}}
 	}
 	method := "thread/start"
 	if resume != "" {
@@ -110,10 +135,10 @@ func (c *codex) Cancel() {
 	c.mu.Lock()
 	c.wantsStop = true
 	open, thread, turn := c.requests, c.thread, c.turn
-	c.requests = map[string]any{}
+	c.requests = map[string]codexRequest{}
 	c.mu.Unlock()
-	for _, id := range open {
-		c.rpc.reply(id, object{"decision": "cancel"})
+	for _, r := range open {
+		c.rpc.reply(r.id, r.answer("cancel"))
 	}
 	if turn != "" {
 		go func() { _, _ = c.rpc.request("turn/interrupt", object{"threadId": thread, "turnId": turn}) }()
@@ -131,11 +156,11 @@ func (c *codex) Close() {
 
 func (c *codex) Answer(request, option string) {
 	c.mu.Lock()
-	id, open := c.requests[request]
+	r, open := c.requests[request]
 	delete(c.requests, request)
 	c.mu.Unlock()
 	if open {
-		c.rpc.reply(id, object{"decision": option})
+		c.rpc.reply(r.id, r.answer(option))
 	}
 }
 
@@ -215,12 +240,26 @@ func (c *codex) ask(id any, method string, params J) {
 		r.Kind, r.Title, r.Subject = "run", "Run this command?", codexCommand(params)
 	case "item/fileChange/requestApproval":
 		r.Kind, r.Title, r.Subject = "edit", "Change these files?", first(params.at("reason").str(), params.at("grantRoot").str())
+	case "mcpServer/elicitation/request":
+		about := params.at("_meta")
+		if about.at("codex_approval_kind").str() != "mcp_tool_call" {
+			c.rpc.reply(id, object{"action": "decline"}) // a form that a server made up, which nothing here can show
+			return
+		}
+		name := about.at("tool_name").str()
+		given, _ := json.Marshal(about.at("tool_params").v)
+		r.Kind, r.Title, r.Subject = "other", requestTitle("", params.at("serverName").str()), mcp.Shown(name, given)
+		if slices.ContainsFunc(about.at("persist").list(), func(p J) bool { return p.str() == "session" }) {
+			r.Options[1].Detail = name + ", in this thread"
+		} else {
+			r.Options = slices.Delete(r.Options, 1, 2)
+		}
 	default:
 		c.rpc.refuse(id, method)
 		return
 	}
 	c.mu.Lock()
-	c.requests[r.ID] = id
+	c.requests[r.ID] = codexRequest{id, method == "mcpServer/elicitation/request"}
 	c.mu.Unlock()
 	c.emit(wire.Event{Kind: wire.RequestKind, Request: r})
 }
@@ -263,7 +302,7 @@ func (c *codex) item(item J, over bool) {
 		t.Title = strings.Join(paths, ", ")
 	case "mcpToolCall":
 		output := first(item.at("error", "message").str(), texts(item.at("result", "content")))
-		t.Kind, t.Title, t.Output = "other", item.at("server").str()+": "+item.at("tool").str(), &output
+		t.Kind, t.Title, t.Output = "other", toolTitle(item.at("server").str(), item.at("tool").str()), &output
 	case "webSearch":
 		t.Kind, t.Title = "web", item.at("query").str()
 	case "collabAgentToolCall":

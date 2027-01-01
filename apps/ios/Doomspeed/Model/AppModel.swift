@@ -6,11 +6,12 @@ import UIKit
 @MainActor @Observable
 final class AppModel {
     enum Sheet: Identifiable, Hashable {
-        case threads, route, connections, run(String), pair(address: URL, key: String)
+        case threads, route, settings, run(String), pair(address: URL, key: String)
         var id: Self { self }
     }
 
     let workspace: Workspace
+    let lock = Lock()
     var sheet: Sheet?
 
     init() {
@@ -30,12 +31,19 @@ final class AppModel {
 
     var connections: Connections { workspace.connections }
 
-    /// Goes on where the person was stopped: whoever had nobody to ask can ask now. Everybody else stays in Connections.
+    /// Goes on where the person was stopped: whoever had nobody to ask can ask now. Everybody else stays where they are.
     func connected(_ provider: Provider) -> Bool {
         guard workspace.isMissing(workspace.current.route) else { return false }
         workspace.choose(.model(provider: provider.id, model: connections.model(nil, of: provider)?.id))
         sheet = nil
         return true
+    }
+
+    /// Lets a host in at a connector's own page.
+    func signIn(to connector: Connector, on host: Host) async throws {
+        let answer = try await BrowserSignIn.run(page: connections.signInPage(for: connector, on: host))
+        guard answer.name == connector.name else { throw Problem("That was the sign-in of another connector.") }
+        try await connections.finishSignIn(answer, on: host)
     }
 
     func open(_ link: URL) {

@@ -11,7 +11,7 @@ struct SheetView: View {
                 switch sheet {
                 case .threads: ThreadsView()
                 case .route: RouteView()
-                case .connections: ConnectionsView()
+                case .settings: SettingsView()
                 case .run(let id): RunView(id: id)
                 case .pair(let address, let key): PairView(address: address.absoluteString, key: key)
                 }
@@ -32,6 +32,7 @@ extension View {
 /// A button that waits for something, says that it does, and shows what went wrong under it.
 struct WorkButton: View {
     let title: String
+    var glyph: String?
     var isMain = false
     let work: () async throws -> Void
 
@@ -48,7 +49,8 @@ struct WorkButton: View {
                     isWorking = false
                 }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: glyph == nil ? 10 : 12) {
+                    if let glyph { Glyph(id: glyph, name: title) }
                     Text(title).fontWeight(isMain ? .bold : .regular)
                     if isWorking { ProgressView().tint(isMain ? Theme.paper : Theme.ink) }
                 }
@@ -57,7 +59,7 @@ struct WorkButton: View {
             }
             .buttonStyle(Slab(isFilled: isMain))
             .disabled(isWorking)
-            if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true).padding(.horizontal, isMain ? 16 : 0) }
         }
         .listRowInsets(isMain ? EdgeInsets() : nil)
         .listRowBackground(isMain ? Color.clear : Theme.sheet)
@@ -108,7 +110,7 @@ private struct ThreadsView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         .onChange(of: query) { hits = workspace.search(query) }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { NavigationLink { ConnectionsView() } label: { Label("Connections", systemImage: "point.3.connected.trianglepath.dotted") } }
+            ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") } }
         }
         .task { await workspace.refresh() }
         .refreshable { await workspace.refresh() }

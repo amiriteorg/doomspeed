@@ -163,9 +163,21 @@ public struct Approval: Sendable, Hashable, Codable, Identifiable {
     public var kind: ToolCall.Kind
     public var changes: [FileChange]
     public var options: [Option]
+    /// What is asked for is a value, and not a yes. It goes into the host's vault and never into the thread.
+    public var secret: Needed?
 
-    public init(id: String, title: String, subject: String = "", kind: ToolCall.Kind, changes: [FileChange] = [], options: [Option]) {
-        (self.id, self.title, self.subject, self.kind, self.changes, self.options) = (id, title, subject, kind, changes, options)
+    public struct Needed: Sendable, Hashable, Codable {
+        public var name: String
+        /// The only hosts that it will be sent to.
+        public var hosts: [String]
+        /// There is one with this name already.
+        public var replaces: Bool?
+
+        public init(name: String, hosts: [String], replaces: Bool? = nil) { (self.name, self.hosts, self.replaces) = (name, hosts, replaces) }
+    }
+
+    public init(id: String, title: String, subject: String = "", kind: ToolCall.Kind, changes: [FileChange] = [], options: [Option], secret: Needed? = nil) {
+        (self.id, self.title, self.subject, self.kind, self.changes, self.options, self.secret) = (id, title, subject, kind, changes, options, secret)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -176,6 +188,7 @@ public struct Approval: Sendable, Hashable, Codable, Identifiable {
         kind = try values.decode(ToolCall.Kind.self, forKey: .kind)
         changes = try values.decodeIfPresent([FileChange].self, forKey: .changes) ?? []
         options = try values.decode([Option].self, forKey: .options)
+        secret = try values.decodeIfPresent(Needed.self, forKey: .secret)
     }
 
     /// Whether it asks for permission, or for something only the person knows.

@@ -11,6 +11,7 @@ import (
 type acpSession struct {
 	launch      Launch
 	name, model string
+	toolbox     string // the address of our tools
 	emit        Emit
 	rpc         *rpc
 
@@ -50,11 +51,15 @@ func (a *acpSession) Start(resume string) (wire.Info, error) {
 		return wire.Info{}, explain(err)
 	}
 
+	servers := []any{}
+	if a.toolbox != "" && hello.at("agentCapabilities", "mcpCapabilities", "http").bool() {
+		servers = append(servers, object{"type": "http", "name": server, "url": a.toolbox, "headers": []any{}})
+	}
 	id, reply := "", J{}
 	if resume != "" {
 		if hello.at("agentCapabilities", "loadSession").bool() {
 			a.setReplaying(true)
-			reply, err = r.request("session/load", object{"sessionId": resume, "cwd": a.launch.Dir, "mcpServers": []any{}})
+			reply, err = r.request("session/load", object{"sessionId": resume, "cwd": a.launch.Dir, "mcpServers": servers})
 			a.setReplaying(false)
 			if err == nil {
 				id = resume
@@ -65,7 +70,7 @@ func (a *acpSession) Start(resume string) (wire.Info, error) {
 		}
 	}
 	if id == "" {
-		if reply, err = r.request("session/new", object{"cwd": a.launch.Dir, "mcpServers": []any{}}); err != nil {
+		if reply, err = r.request("session/new", object{"cwd": a.launch.Dir, "mcpServers": servers}); err != nil {
 			return wire.Info{}, explain(err)
 		}
 		if id = reply.at("sessionId").str(); id == "" {

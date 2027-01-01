@@ -104,6 +104,7 @@ type Request struct {
 	Kind    string   `json:"kind"`
 	Changes []Change `json:"changes,omitempty"`
 	Options []Option `json:"options"`
+	Secret  *Needed  `json:"secret,omitempty"`
 }
 
 type Option struct {
@@ -164,6 +165,9 @@ type Session struct {
 	Access string `json:"access"`
 	// Resume is the agent's own name for the session, once it has one.
 	Resume string `json:"resume,omitempty"`
+	// Tools is another text whenever the tools that the coordinator has for agents are others. Empty means none. Only a
+	// worker gets it.
+	Tools string `json:"tools,omitempty"`
 }
 
 // SessionState is a session as the app sees it in a list.

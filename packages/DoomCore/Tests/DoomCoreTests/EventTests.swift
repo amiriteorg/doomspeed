@@ -28,6 +28,9 @@ import Testing
                 .init(id: "yes", label: "Allow once", role: .allow), .init(id: "always", label: "Always allow", role: .allowAlways),
                 .init(id: "no", label: "Reject", role: .deny), .init(id: "red", label: "Red", detail: "Warm", role: .choice),
             ])),
+            .request(Approval(id: "tool:1", title: "Save STRIPE_KEY?", subject: "To list the invoices.", kind: .other, options: [
+                .init(id: "save", label: "Save", role: .allow), .init(id: "deny", label: "Not now", role: .deny),
+            ], secret: .init(name: "STRIPE_KEY", hosts: ["api.stripe.com"], replaces: true))),
             .answered(request: "7", option: "yes"),
             .requestClosed("7"),
             .notice("The provider is busy. Trying again."),
@@ -35,6 +38,18 @@ import Testing
             .stopped,
             .failed("Usage limit reached"),
         ])
+    }
+
+    @Test func theVaultsContract() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../protocol/vault.json")
+        #expect(try JSONDecoder().decode(Vault.self, from: Data(contentsOf: file)) == Vault(connectors: [
+            Connector(name: "linear", title: "Linear", host: "mcp.linear.app", state: .ready, key: .account, tools: [.init(name: "list_issues", title: "List issues", reads: true), .init(name: "create_issue")]),
+            Connector(name: "notes", title: "Notes", host: "notes.example", ask: .always, off: true, state: .signIn),
+            Connector(name: "wiki", title: "Wiki", host: "wiki.example:8443", ask: .never, state: .failed, text: "It didn’t answer in time.", key: .key),
+        ], secrets: [
+            .init(name: "STRIPE_KEY", hosts: ["api.stripe.com", "files.stripe.com"], created: 1_798_761_600_000, used: 1_798_848_000_000),
+            .init(name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], created: 1_798_761_600_000),
+        ]))
     }
 
     /// A newer host may say more than this app knows.

@@ -324,11 +324,11 @@ public final class ThreadModel: Identifiable {
         }
     }
 
-    public func answer(_ request: Approval, with option: Approval.Option) {
+    public func answer(_ request: Approval, with option: Approval.Option, secret: String? = nil) {
         guard let host, !deciding.contains(request.id) else { return }
         deciding.insert(request.id)
         Task { [weak self, id] in
-            do { try await host.answer(request.id, with: option.id, in: id) } catch {
+            do { try await host.answer(request.id, with: option.id, secret: secret, in: id) } catch {
                 self?.deciding.remove(request.id)
                 self?.workspace.report(error)
             }

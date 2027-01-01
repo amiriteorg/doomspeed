@@ -35,4 +35,24 @@ enum BrowserSignIn {
         withExtendedLifetime(anchor) {}
         return try await finish(answer)
     }
+
+    /// A connector's sign-in. Its answer goes to the host, which then sends the browser back here and says how it went.
+    static func run(page: URL) async throws -> ConnectorAnswer {
+        let (links, next) = AsyncThrowingStream<URL, any Error>.makeStream()
+        let anchor = Anchor()
+        let session = ASWebAuthenticationSession(url: page, callback: .customScheme(scheme)) { link, error in
+            if let link { next.yield(link) }
+            // Without a link, the person closed the page.
+            next.finish()
+        }
+        session.presentationContextProvider = anchor
+        guard session.start() else { throw Problem("The sign-in page couldn’t be opened.") }
+        defer { session.cancel() }
+        for try await link in links {
+            guard let answer = ConnectorAnswer(link: link) else { break }
+            return answer
+        }
+        withExtendedLifetime(anchor) {}
+        throw CancellationError()
+    }
 }

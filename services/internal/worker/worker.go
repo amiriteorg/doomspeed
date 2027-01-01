@@ -40,6 +40,7 @@ type Worker struct {
 	boot   string
 	http   *http.Client
 	out    *outbox
+	tools  *gateway
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -71,9 +72,11 @@ func New(config Config, boot string) (*Worker, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &Worker{
+	w := &Worker{
 		config: config, boot: boot, http: &http.Client{Transport: transport}, out: newOutbox(), sessions: map[string]*session{}, signIns: map[string]*signIn{},
-	}, nil
+	}
+	w.tools = newGateway(w)
+	return w, nil
 }
 
 // Run stays connected until the context is done.
@@ -238,8 +241,10 @@ func (w *Worker) do(ctx context.Context, c wire.Command) {
 	w.mu.Unlock()
 	switch c.Do {
 	case "open":
+		s.setTools(c.Session.Tools)
 		s.prepare()
 	case "run":
+		s.setTools(c.Session.Tools)
 		s.start(c.Run, c.Text)
 	case "cancel":
 		s.cancel(c.Run)
