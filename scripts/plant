@@ -96,6 +96,8 @@ BUGS = [
      "content), block: start)", "content), block: 0)", SWIFT),
     ("rows: what is only in the store is never shown", "packages/DoomCore/Sources/DoomCore/App/Row.swift",
      "{ loadEarlier(12) }", "{}", SWIFT),
+    ("rows: a step of the plan stays lit after the end", "packages/DoomCore/Sources/DoomCore/App/Row.swift",
+     "let plan = status.isOver ?", "let plan = false ?", SWIFT),
     ("rows: looking up leaves rows out", "packages/DoomCore/Sources/DoomCore/App/Row.swift",
      "if let row, model.id == row.turn { rows = rows.prefix { $0.id != row } }", "if let row, model.id == row.turn { rows = [] }", SWIFT),
     ("rules: a key in the repository", "README.md", "\n# doomspeed\n", "\n# sk-ant-" + "a1B2c3D4" * 5 + "\n# ", RULES),

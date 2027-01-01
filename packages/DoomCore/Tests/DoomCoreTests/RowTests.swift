@@ -45,6 +45,15 @@ import Testing
         #expect(blocks == turn.parts.flatMap { part -> [MarkdownBlock.Content] in if case .text(let text) = part { text.blocks.map(\.content) } else { [] } })
     }
 
+    /// Only what comes next is lit. An agent often ends without saying that the last step is done.
+    @Test func noStepIsUnderWayAfterTheEnd() {
+        var turn = Self.turn("a", [.plan([PlanStep("Look", .done), PlanStep("Fix", .active), PlanStep("Test", .pending)])])
+        func steps() -> [PlanStep.Status] { turn.rows(isLast: true).flatMap { row -> [PlanStep] in if case .plan(let steps) = row.content { steps } else { [] } }.map(\.status) }
+        #expect(steps() == [.done, .active, .pending])
+        turn.end(.finished, at: Self.now + 2)
+        #expect(steps() == [.done, .pending, .pending])
+    }
+
     /// A row with another id is a new view, and the system builds all of it again.
     @Test func whatIsThereStaysWhileAnAnswerGrows() {
         var turn = Self.turn("a", []), last: [Row.ID] = []

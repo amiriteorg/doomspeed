@@ -39,6 +39,8 @@ extension Turn {
         func add(_ part: Int, _ height: Double, _ content: Row.Content, block: Int = 0) { rows.append(Row(id: Row.ID(turn: id, part: part, block: block), content: content, height: height)) }
         add(-2, 40 + Self.height(prompt, line: 34, letters: 24) + (instant == nil ? 0 : 300), .prompt)
         guard instant == nil else { return rows }
+        // After the end, nobody works on a step anymore.
+        let plan = status.isOver ? plan.map { $0.status == .active ? PlanStep($0.text, .pending) : $0 } : plan
         if !plan.isEmpty { add(-1, Double(plan.count) * 28 + 40, .plan(plan)) }
         var tools: (part: Int, calls: [ToolCall])?
         func addTools() {
