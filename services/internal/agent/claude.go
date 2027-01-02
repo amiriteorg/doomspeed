@@ -1,14 +1,12 @@
 package agent
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 
-	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
 )
 
@@ -259,17 +257,38 @@ func claudeAlways(suggestions J, command string) (always []any, covers string) {
 }
 
 func claudeRule(tool, content, command string) string {
+	isAny := content == "" || content == "*"
 	switch {
-	case tool == "Bash" && content != "" && content == command && !strings.Contains(content, "*"):
-		return "This command"
-	case tool == "Bash" && content != "" && content != "*":
-		return content
-	case tool == "Bash":
-		return "Any command"
-	case content == "" || content == "*":
+	case tool != "Bash" && isAny:
 		return "Any use of " + first(claudeTool(tool, J{}).Title, tool)
+	case tool != "Bash":
+		return tool + " “" + content + "”"
+	case isAny:
+		return "Any command"
+	case strings.Contains(content, "*"):
+		return "Commands like “" + content + "”"
+	case content == command:
+		return "This command"
 	}
-	return tool + " " + content
+	return "The command “" + content + "”"
+}
+
+// claudeSaid is what the title, the subject and the changes of a question say already, or what makes no difference to what is
+// allowed. Anything else that a tool gets is shown as it is, and so is what a later version adds.
+var claudeSaid = map[string][]string{
+	"Bash":         {"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"},
+	"Read":         {"file_path", "offset", "limit", "pages"},
+	"Edit":         {"file_path", "old_string", "new_string", "replace_all"},
+	"MultiEdit":    {"file_path", "edits"},
+	"Write":        {"file_path", "content"},
+	"NotebookEdit": {"notebook_path", "new_source", "edit_mode"},
+	"Grep":         {"pattern", "path"},
+	"Glob":         {"pattern", "path"},
+	"WebFetch":     {"url", "prompt"},
+	"WebSearch":    {"query"},
+	"Task":         {"description", "prompt"},
+	"Agent":        {"description", "prompt"},
+	"ExitPlanMode": {"plan"},
 }
 
 // claudeAsked is what a person reads before allowing something. A row of the thread may be short, but this leaves nothing out
@@ -280,6 +299,8 @@ func claudeAsked(name string, input J, t wire.Tool) (title, subject string) {
 	switch {
 	case name == "Bash" && input.at("dangerouslyDisableSandbox").bool():
 		title = "Run this command outside its sandbox?"
+	case name == "NotebookEdit":
+		title = first(map[string]string{"delete": "Delete this cell?", "insert": "Add this cell?"}[input.at("edit_mode").str()], "Change this cell?")
 	case t.Kind == "edit" && (isEverywhere(input) || slices.ContainsFunc(input.at("edits").list(), isEverywhere)):
 		subject = "Everywhere in " + subject
 	case t.Kind == "search" && first(input.at("path").str(), subject) != subject:
@@ -287,12 +308,15 @@ func claudeAsked(name string, input J, t wire.Tool) (title, subject string) {
 	case t.Kind == "agent":
 		subject = strings.TrimSpace(subject + "\n" + input.at("prompt").str())
 	}
-	if name != "ExitPlanMode" && t.Kind == "other" || subject == "" || subject == name {
+	said, isKnown := claudeSaid[name]
+	if !isKnown || subject == "" {
 		if from, tool, ok := strings.Cut(t.Title, ": "); ok && t.Kind == "other" {
 			title, name = requestTitle("", from), tool
 		}
-		given, _ := json.Marshal(input.v)
-		subject = mcp.Shown(name, given)
+		return title, shown(name, input.v)
+	}
+	if rest := input.without(said...); len(rest) > 0 {
+		subject = shown(subject, rest)
 	}
 	return title, subject
 }
@@ -536,6 +560,9 @@ func claudeTool(name string, input J) wire.Tool {
 	case "Write":
 		return wire.Tool{Kind: "edit", Title: path, Changes: change(J{}, input.at("content"))}
 	case "NotebookEdit":
+		if input.at("edit_mode").str() == "delete" {
+			return wire.Tool{Kind: "edit", Title: path}
+		}
 		return wire.Tool{Kind: "edit", Title: path, Changes: change(J{}, input.at("new_source"))}
 	case "Grep", "Glob", "LS", "ToolSearch":
 		return wire.Tool{Kind: "search", Title: first(input.at("pattern").str(), input.at("query").str(), path)}

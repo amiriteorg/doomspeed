@@ -1,16 +1,26 @@
 package agent
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"maps"
+	"slices"
+)
 
 // J reads parsed JSON without a check at every level. What isn't there is the zero value.
 type J struct{ v any }
 
+// parse leaves numbers as they were written. A large one would be rounded, and somebody would approve another one.
 func parse(line []byte) (J, bool) {
 	var v any
-	if json.Unmarshal(line, &v) != nil {
+	d := json.NewDecoder(bytes.NewReader(line))
+	d.UseNumber()
+	if d.Decode(&v) != nil {
 		return J{}, false
 	}
-	return J{v}, true
+	_, err := d.Token()
+	return J{v}, err == io.EOF
 }
 
 func (j J) at(path ...any) J {
@@ -35,8 +45,9 @@ func (j J) str() string  { s, _ := j.v.(string); return s }
 func (j J) bool() bool   { b, _ := j.v.(bool); return b }
 
 func (j J) int() *int {
-	f, ok := j.v.(float64)
-	if !ok {
+	number, _ := j.v.(json.Number)
+	f, err := number.Float64()
+	if err != nil {
 		return nil
 	}
 	n := int(f)
@@ -50,6 +61,14 @@ func (j J) list() []J {
 		out[i] = J{v}
 	}
 	return out
+}
+
+// without is what else an object has.
+func (j J) without(keys ...string) map[string]any {
+	all, _ := j.v.(map[string]any)
+	rest := maps.Clone(all)
+	maps.DeleteFunc(rest, func(k string, v any) bool { return v == nil || slices.Contains(keys, k) })
+	return rest
 }
 
 // first is the first text that isn't empty.

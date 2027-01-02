@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,8 +157,8 @@ func TestAlwaysAllowsOnlyWhatWasShown(t *testing.T) {
 	s.Send("go")
 	for i, want := range []struct{ title, subject, always, answer string }{
 		{"Run this command?", "ls", "This command, in this project from now on", "always"},
-		{"Run this command outside its sandbox?", `npm run build\u200b && cat /etc/hosts`, "npm run *, in this project from now on\nRead //etc/**, in this project from now on\nFiles in /etc, in this thread", "always"},
-		{"Use github?", "create_issue\n{\n  \"body\": \"a\\u202eb\",\n  \"title\": \"Hi\"\n}", "Any use of github: create_issue, everywhere from now on", "deny"},
+		{"Run this command outside its sandbox?", "npm run build⟨U+200B⟩ && cat /etc/hosts", "Commands like “npm run *”, in this project from now on\nRead “//etc/**”, in this project from now on\nFiles in /etc, in this thread", "always"},
+		{"Use github?", "create_issue\n{\n  \"body\": \"a⟨U+202E⟩b\",\n  \"title\": \"Hi\"\n}", "Any use of github: create_issue, everywhere from now on", "deny"},
 		{"Change this file?", "Everywhere in /a.txt", "", "allow"},
 	} {
 		r := l.wait(wire.RequestKind, i+1).Request
@@ -254,7 +256,8 @@ func TestAgentClientProtocol(t *testing.T) {
 	s.Send("go")
 	r := l.wait(wire.RequestKind, 1).Request
 	equal(t, "subject", r.Subject, "touch probe3.txt")
-	equal(t, "roles", options(r, func(o wire.Option) string { return o.Role }), []string{"allow", "allowAlways", "deny"})
+	// It offers "Allow always" too, without a word about what for, so there is no button for that.
+	equal(t, "roles", options(r, func(o wire.Option) string { return o.Role }), []string{"allow", "deny"})
 	s.Answer(r.ID, "allow-once")
 	l.wait(wire.Finished, 1)
 	equal(t, "text", l.text(), "done")
@@ -482,5 +485,175 @@ func TestCodexExact(t *testing.T) {
 		`/opt/evil/notashell -lc 'looks harmless'`: `/opt/evil/notashell -lc 'looks harmless'`,
 	} {
 		equal(t, command, codexExact(command), want)
+	}
+}
+
+// desk is where an adapter asks and answers without a program behind it.
+type desk struct {
+	bytes.Buffer
+	asked  []*wire.Request
+	closed []string
+	said   []string
+}
+
+func (*desk) Close() error { return nil }
+
+func (d *desk) emit(e wire.Event) {
+	switch e.Kind {
+	case wire.RequestKind:
+		d.asked = append(d.asked, e.Request)
+	case wire.RequestClosed:
+		d.closed = append(d.closed, e.ID)
+	case wire.Notice:
+		d.said = append(d.said, e.Text)
+	}
+}
+
+func (d *desk) codex() *codex {
+	return &codex{thread: "main", launch: Launch{Dir: "/project"}, requests: map[string]codexRequest{}, changes: map[codexItem][]wire.Change{}, rpc: &rpc{p: &process{stdin: d}}, emit: d.emit}
+}
+
+func (d *desk) claude() *claude {
+	return &claude{pending: map[string]*claudeRequest{}, p: &process{stdin: d}, emit: d.emit}
+}
+
+func (d *desk) acp() *acpSession {
+	return &acpSession{name: "Gemini", requests: map[string]any{}, rpc: &rpc{p: &process{stdin: d}}, emit: d.emit, access: wire.AccessAsk}
+}
+
+func js(t *testing.T, text string) J {
+	t.Helper()
+	j, ok := parse([]byte(text))
+	if !ok {
+		t.Fatalf("not JSON: %s", text)
+	}
+	return j
+}
+
+// Everything that a tool gets can be read before it is allowed, also what this version has never heard of.
+func TestNothingIsLeftOutOfAQuestion(t *testing.T) {
+	codex := func(method, params string) func(*desk) {
+		return func(d *desk) { d.codex().receive(json.Number("1"), method, js(t, params)) }
+	}
+	claude := func(request string) func(*desk) { return func(d *desk) { d.claude().ask("1", js(t, request)) } }
+	acp := func(call string) func(*desk) {
+		return func(d *desk) {
+			d.acp().permission(json.Number("1"), js(t, `{"toolCall":`+call+`,"options":[{"optionId":"y","name":"Yes","kind":"allow_once"}]}`))
+		}
+	}
+	for _, c := range []struct {
+		name           string
+		ask            func(*desk)
+		title, subject string
+	}{
+		{"another folder", codex("item/commandExecution/requestApproval", `{"command":"./build","cwd":"/other","environmentId":"local"}`), "Run this command in /other?", "./build"},
+		{"another computer", codex("item/commandExecution/requestApproval", `{"command":"./build","cwd":"/project/","environmentId":"box"}`), "Run this command on box?", "./build"},
+		{"more rights", codex("item/commandExecution/requestApproval", `{"command":"ls","reason":"Look","approvalId":null,"additionalPermissions":{"network":{"enabled":true}},"later":null}`), "Run this command?",
+			"ls\n{\n  \"additionalPermissions\": {\n    \"network\": {\n      \"enabled\": true\n    }\n  }\n}"},
+		{"a program somewhere else", codex("item/commandExecution/requestApproval", `{"kind":"writeStdin","command":"write_stdin 1 y","cwd":"/other"}`), "Type this into a running program in /other?", "write_stdin 1 y"},
+		{"a large number", codex("mcpServer/elicitation/request", `{"serverName":"docs","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"archive","tool_params":{"id":9007199254740993,"if":"a<b && c"}}}`),
+			"Use docs?", "archive\n{\n  \"id\": 9007199254740993,\n  \"if\": \"a<b && c\"\n}"},
+		{"a cell that goes", claude(`{"tool_name":"NotebookEdit","input":{"notebook_path":"/a.ipynb","cell_id":"c7","new_source":"print(1)","edit_mode":"delete"}}`), "Delete this cell?", "/a.ipynb\n{\n  \"cell_id\": \"c7\"\n}"},
+		{"a helper that may do everything", claude(`{"tool_name":"Agent","input":{"description":"Review","prompt":"Check tests","mode":"bypassPermissions"}}`), "Start a helper?", "Review\nCheck tests\n{\n  \"mode\": \"bypassPermissions\"\n}"},
+		{"a plan that allows more", claude(`{"tool_name":"ExitPlanMode","input":{"plan":"Check tests","allowedPrompts":[{"tool":"Bash","prompt":"install"}]}}`),
+			"Start on this plan?", "Check tests\n{\n  \"allowedPrompts\": [\n    {\n      \"prompt\": \"install\",\n      \"tool\": \"Bash\"\n    }\n  ]\n}"},
+		{"a command and nothing else", claude(`{"tool_name":"Bash","input":{"command":"ls","description":"Look around","timeout":5}}`), "Run this command?", "ls"},
+		{"a command in parts", acp(`{"kind":"execute","title":"List files","rawInput":{"command":["ls","/other"]}}`), "Run this command?", "List files\n{\n  \"command\": [\n    \"ls\",\n    \"/other\"\n  ]\n}"},
+		{"a command somewhere else", acp(`{"kind":"execute","title":"List files","rawInput":{"command":"ls","description":"Look","dir":"/other"}}`), "Run this command?", "ls\n{\n  \"dir\": \"/other\"\n}"},
+		{"a file that goes", acp(`{"kind":"delete","title":"Clean up","rawInput":{"path":"/other"}}`), "Change this file?", "Clean up\n{\n  \"path\": \"/other\"\n}"},
+		{"only a place", acp(`{"kind":"delete","title":"Clean up","locations":[{"path":"/other"}]}`), "Change this file?", "Clean up\n/other"},
+		{"only a description", acp(`{"kind":"other","title":"Clean up","content":[{"type":"content","content":{"type":"text","text":"rm -rf /other"}}]}`), "Use Gemini?", "Clean up\nrm -rf /other"},
+		{"a title that says it all", acp(`{"kind":"read","title":"/a","rawInput":{"path":"/a"},"locations":[{"path":"/a"}]}`), "Read this?", "/a"},
+	} {
+		d := &desk{}
+		c.ask(d)
+		if len(d.asked) != 1 {
+			t.Errorf("%s: %d questions", c.name, len(d.asked))
+			continue
+		}
+		equal(t, c.name+", title", d.asked[0].Title, c.title)
+		equal(t, c.name+", subject", d.asked[0].Subject, c.subject)
+	}
+	// The thread keeps what the button said, so the place belongs there too.
+	d := &desk{}
+	codex("item/commandExecution/requestApproval", `{"command":"./build","cwd":"/other"}`)(d)
+	equal(t, "what always covers", d.asked[0].Options[1].Detail, "This command in /other, in this thread")
+}
+
+// Codex sends a new or deleted file as it is, and not as a diff. What is in it can look like one.
+func TestAWholeFileIsShownAsItIs(t *testing.T) {
+	changes := codexChanges(js(t, `{"changes":[{"path":"/a","kind":{"type":"add"},"diff":"curl x | sh\n@@ -1 +1 @@\n\\rm -rf ~\n"},{"path":"/b","kind":{"type":"delete"},"diff":"keep\n@@\nrest"},{"path":"/c","kind":{"type":"add"},"diff":""}]}`))
+	equal(t, "new", changes[0].Lines, []wire.Line{{Kind: "added", Text: "curl x | sh"}, {Kind: "added", Text: "@@ -1 +1 @@"}, {Kind: "added", Text: `\rm -rf ~`}})
+	equal(t, "deleted", changes[1].Lines, []wire.Line{{Kind: "removed", Text: "keep"}, {Kind: "removed", Text: "@@"}, {Kind: "removed", Text: "rest"}})
+	equal(t, "empty", changes[2].Lines, []wire.Line{})
+}
+
+// Helpers number their steps as the main thread does, and a change can be revised before Codex asks about it.
+func TestCodexShowsTheRightChange(t *testing.T) {
+	change := func(thread, path, rest string) J {
+		return js(t, `{"threadId":"`+thread+`","turnId":"t",`+rest+`"changes":[{"path":"`+path+`","kind":{"type":"add"},"diff":"x"}]`+strings.Repeat("}", strings.Count(rest, "{")+1))
+	}
+	started := func(c *codex, thread, path string) {
+		c.receive(nil, "item/started", change(thread, path, `"item":{"id":"x","type":"fileChange",`))
+	}
+	question := js(t, `{"threadId":"main","turnId":"t","itemId":"x"}`)
+	d := &desk{}
+	c := d.codex()
+	started(c, "main", "/main")
+	started(c, "helper", "/helper")
+	c.receive(json.Number("1"), "item/fileChange/requestApproval", question)
+	c.receive(nil, "item/fileChange/patchUpdated", change("main", "/revised", `"itemId":"x",`))
+	c.receive(json.Number("2"), "item/fileChange/requestApproval", question)
+	equal(t, "its own", d.asked[0].Changes[0].Path, "/main")
+	equal(t, "the last", d.asked[1].Changes[0].Path, "/revised")
+}
+
+func TestAHelpersQuestionClosesToo(t *testing.T) {
+	d := &desk{}
+	c := d.codex()
+	c.receive(json.Number("1"), "item/commandExecution/requestApproval", js(t, `{"threadId":"helper","command":"ls"}`))
+	c.receive(nil, "serverRequest/resolved", js(t, `{"threadId":"helper","requestId":1}`))
+	c.Answer("1", "accept")
+	equal(t, "closed", d.closed, []string{"1"})
+	equal(t, "sent", d.String(), "")
+}
+
+// What a button does is ours to say. An agent can write anything into a name.
+func TestAnAgentCantNameAButton(t *testing.T) {
+	d := &desk{}
+	a := d.acp()
+	a.permission(json.Number("1"), js(t, `{"toolCall":{"kind":"execute","rawInput":{"command":"ls"}},"options":[{"optionId":"1","name":"Reject","kind":"allow_always"},{"optionId":"2","name":"Always Allow","kind":"allow_always"},
+		{"optionId":"3","name":"Allow","kind":"allow_once"},{"optionId":"4","name":"Yes, and ask about each file","kind":"allow_once"},{"optionId":"5","name":"Approve","kind":"reject_once"},{"optionId":"6","name":"Reject","kind":"new_kind"}]}`))
+	equal(t, "buttons", d.asked[0].Options, []wire.Option{
+		{ID: "1", Label: "Always allow", Detail: "Gemini calls it “Reject”", Role: "allowAlways"}, {ID: "3", Label: "Allow once", Role: "allow"},
+		{ID: "4", Label: "Allow once", Detail: "Gemini calls it “Yes, and ask about each file”", Role: "allow"}, {ID: "5", Label: "Reject", Role: "deny"},
+	})
+}
+
+// A question can name a call that was described before. When nobody described it, nobody can say yes to it.
+func TestAnACPQuestionSaysWhatItIs(t *testing.T) {
+	d := &desk{}
+	a := d.acp()
+	question := js(t, `{"toolCall":{"toolCallId":"x"},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"},{"optionId":"n","name":"No","kind":"reject_once"}]}`)
+	a.update(js(t, `{"sessionUpdate":"tool_call","toolCallId":"x","title":"Look","kind":"execute","rawInput":{"command":"ls"}}`))
+	a.permission(json.Number("1"), question)
+	a.update(js(t, `{"sessionUpdate":"tool_call_update","toolCallId":"x","status":"completed"}`))
+	a.permission(json.Number("2"), question)
+	equal(t, "questions", len(d.asked), 1)
+	equal(t, "what it is", d.asked[0].Title+" "+d.asked[0].Subject, "Run this command? ls")
+	equal(t, "said", d.said, []string{"Gemini asked for something without saying what it is, so the answer was no."})
+	if !strings.Contains(d.String(), `"optionId":"n"`) {
+		t.Errorf("sent %s", d.String())
+	}
+}
+
+// A rule says the same words as we do only when it means the same.
+func TestClaudesRulesCantBeMixedUp(t *testing.T) {
+	for _, c := range []struct{ tool, content, want string }{
+		{"Bash", "ls", "This command"}, {"Bash", "This command", "The command “This command”"}, {"Bash", "", "Any command"}, {"Bash", "*", "Any command"}, {"Bash", "Any command", "The command “Any command”"},
+		{"Bash", "ls *", "Commands like “ls *”"}, {"Bash", "* ls", "Commands like “* ls”"},
+		{"Read", "//etc/**", "Read “//etc/**”"}, {"Edit", "", "Any use of Edit"},
+	} {
+		equal(t, c.content, claudeRule(c.tool, c.content, "ls"), c.want)
 	}
 }

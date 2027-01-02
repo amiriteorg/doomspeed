@@ -74,7 +74,8 @@ word or a tap.
 - A button for something that isn't built.
 - An approval that covers more than what was shown. An agent's question can leave out what it is about: Codex names only the
   item when it wants to change files, and its summary of a command drops parts (2 January 2027). So record what the real
-  program sends for each kind of question, show all of it, and answer no by yourself when there is nothing to show.
+  program sends for each kind of question, show all of it, and answer no by yourself when there is nothing to show. A field
+  that nobody here has heard of is shown as it came, and a lasting yes that doesn't say what for gets no button.
 - A key or token in the repository, a log, a prompt or an agent's environment.
 - An agent that can read the coordinator's keys or journals.
 - A page that is locked, but can still be heard, typed into or seen in the app switcher.

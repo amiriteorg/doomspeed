@@ -118,7 +118,8 @@ struct DiffView: View {
     var showsPath = true
     /// Somebody decides about it, so nothing of the path is left out.
     var isAsked = false
-    var limit = 400
+    /// All at once would keep the screen waiting when a file is long.
+    @State private var limit = 400
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -134,15 +135,18 @@ struct DiffView: View {
                             .padding(.horizontal, 12).padding(.vertical, 1.5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .foregroundStyle(line.kind == .same ? .secondary : .primary)
-                            .background(line.kind == .added ? Theme.addedLine : line.kind == .removed ? Theme.removedLine : .clear)
+                            .background(line.kind == .added ? Theme.addedLine : line.kind == .removed ? Theme.removedLine : .clear, in: .rect)
                     }
-                    if change.lines.count > limit { Text("\(change.lines.count - limit) more lines").foregroundStyle(.secondary).padding(.horizontal, 12).padding(.top, 4) }
                 }
                 .containerRelativeFrame(.horizontal, alignment: .leading) { length, _ in length }
                 .fixedSize(horizontal: true, vertical: false)
             }
             .scrollIndicators(.never)
             .textSelection(.enabled)
+            if change.lines.count > limit {
+                Button("Show \(min(change.lines.count - limit, limit)) of \(change.lines.count - limit) more lines") { limit *= 2 }
+                    .fontWeight(.semibold).padding(.horizontal, 12).frame(minHeight: 44)
+            }
         }
         .font(.system(.caption, design: .monospaced))
         .padding(.vertical, 10)

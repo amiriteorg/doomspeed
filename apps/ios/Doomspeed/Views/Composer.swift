@@ -200,7 +200,7 @@ private struct ApprovalPanel: View {
             if let needed = request.secret { self.needed(needed) } else if !request.subject.isEmpty || !request.changes.isEmpty {
                 ViewThatFits(in: .vertical) {
                     details
-                    ScrollView { details }.frame(maxHeight: 260)
+                    ScrollView { details }.scrollIndicatorsFlash(onAppear: true).frame(maxHeight: 260)
                 }
                 .frame(maxHeight: 260)
                 .fixedSize(horizontal: false, vertical: true)

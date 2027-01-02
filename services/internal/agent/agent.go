@@ -2,6 +2,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -217,6 +218,15 @@ func question(r *wire.Request) wire.Event {
 		r.Changes = append(r.Changes, wire.Change{Path: mcp.Visible(c.Path), Lines: lines})
 	}
 	return wire.Event{Kind: wire.RequestKind, Request: r}
+}
+
+// shown is a call with everything that it gets. The question that it goes into writes out what can't be seen.
+func shown(name string, arguments any) string {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false) // "a && b" is easier to read than "a \u0026\u0026 b"
+	_ = e.Encode(arguments)
+	return mcp.Call(name, bytes.TrimSpace(b.Bytes()))
 }
 
 func requestTitle(kind, name string) string {

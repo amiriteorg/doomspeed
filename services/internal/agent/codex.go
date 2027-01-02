@@ -1,14 +1,14 @@
 package agent
 
 import (
-	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
-	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
 )
 
@@ -25,10 +25,13 @@ type codex struct {
 	wantsStop     bool
 	requests      map[string]codexRequest
 	// What a change of files is. Codex says it just before it asks, and the question only names the item.
-	changes map[string][]wire.Change
+	changes map[codexItem][]wire.Change
 	// Reasoning arrives as summaries, raw text or both. Show whichever comes first.
 	thoughts string
 }
+
+// codexItem is a step of a turn. Helpers count theirs as the main thread does.
+type codexItem struct{ thread, turn, item string }
 
 type codexRequest struct {
 	id any
@@ -59,7 +62,7 @@ func codexPolicy(access string) (approval, sandbox string, policy object) {
 }
 
 func (c *codex) Start(resume string) (wire.Info, error) {
-	c.requests, c.changes = map[string]codexRequest{}, map[string][]wire.Change{}
+	c.requests, c.changes = map[string]codexRequest{}, map[codexItem][]wire.Change{}
 	r, err := startRPC(c.launch, []string{"app-server"}, c.receive, func(complaint string) { c.emit(wire.Event{Kind: gone, Text: complaint}) })
 	if err != nil {
 		return wire.Info{}, err
@@ -172,15 +175,26 @@ func (c *codex) receive(id any, method string, params J) {
 		c.ask(id, method, params)
 		return
 	}
-	if item := params.at("item"); item.at("type").str() == "fileChange" {
-		c.mu.Lock()
-		c.changes[item.at("id").str()] = codexChanges(item)
-		if method == "item/completed" {
-			delete(c.changes, item.at("id").str())
-		}
-		c.mu.Unlock()
+	// Helpers run in threads of their own and report over the same connection. Of them, only what they ask is shown.
+	step := codexItem{params.at("threadId").str(), params.at("turnId").str(), first(params.at("itemId").str(), params.at("item", "id").str())}
+	c.mu.Lock()
+	switch {
+	case method == "item/completed":
+		delete(c.changes, step)
+	case method == "item/fileChange/patchUpdated":
+		c.changes[step] = codexChanges(params)
+	case params.at("item", "type").str() == "fileChange":
+		c.changes[step] = codexChanges(params.at("item"))
 	}
-	// Helpers run in threads of their own and report over the same connection.
+	c.mu.Unlock()
+	if method == "serverRequest/resolved" {
+		k := key(params.at("requestId").v)
+		c.mu.Lock()
+		delete(c.requests, k)
+		c.mu.Unlock()
+		c.emit(wire.Event{Kind: wire.RequestClosed, ID: k})
+		return
+	}
 	c.mu.Lock()
 	own := c.thread
 	c.mu.Unlock()
@@ -217,12 +231,6 @@ func (c *codex) receive(id any, method string, params J) {
 		c.emit(wire.Event{Kind: wire.UsageKind, Usage: &wire.Usage{
 			ContextUsed: u.at("last", "totalTokens").int(), ContextSize: u.at("modelContextWindow").int(), OutputTokens: u.at("last", "outputTokens").int(),
 		}})
-	case "serverRequest/resolved":
-		k := key(params.at("requestId").v)
-		c.mu.Lock()
-		delete(c.requests, k)
-		c.mu.Unlock()
-		c.emit(wire.Event{Kind: wire.RequestClosed, ID: k})
 	case "error":
 		if params.at("willRetry").bool() {
 			c.emit(wire.Event{Kind: wire.Notice, Text: first(params.at("error", "message").str(), "Trying again.")})
@@ -242,30 +250,37 @@ func (c *codex) receive(id any, method string, params J) {
 	}
 }
 
+// codexSaid is what a question of Codex is made of. Anything else is shown as it is, such as more rights for one command.
+var codexSaid = []string{
+	"kind", "threadId", "turnId", "itemId", "approvalId", "startedAtMs", "reason", "environmentId", "cwd", "command", "commandActions",
+	"networkApprovalContext", "grantRoot", "availableDecisions", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments",
+}
+
 func (c *codex) ask(id any, method string, params J) {
 	r := &wire.Request{ID: key(id), Options: []wire.Option{
 		{ID: "accept", Label: "Allow once", Role: "allow"}, {ID: "acceptForSession", Label: "Always allow", Role: "allowAlways"}, {ID: "decline", Label: "Reject", Role: "deny"},
 	}}
 	isTool, always := false, "" // what "Always allow" goes for
+	place := c.place(params)
 	switch method {
 	case "item/commandExecution/requestApproval":
-		r.Kind, r.Title, r.Subject, always = "run", "Run this command?", codexExact(params.at("command").str()), "This command"
+		r.Kind, r.Title, r.Subject, always = "run", "Run this command"+place+"?", codexExact(params.at("command").str()), "This command"+place
 		if to := params.at("networkApprovalContext"); to.exists() {
-			r.Kind, r.Title, r.Subject, always = "web", "Connect to this address?", "", "This address"
+			r.Kind, r.Title, r.Subject, always = "web", "Connect to this address"+place+"?", "", "This address"
 			if host := to.at("host").str(); host != "" {
 				r.Subject = to.at("protocol").str() + "://" + host
 			}
 		}
 		switch params.at("kind").str() {
 		case "writeStdin":
-			r.Title, always = "Type this into a running program?", ""
+			r.Title, always = "Type this into a running program"+place+"?", ""
 		case "humanCommand":
 			always = "" // Codex asks for it anew each time
 		}
 	case "item/fileChange/requestApproval":
 		r.Kind, r.Title, always = "edit", "Change these files?", "Any change to these files"
 		c.mu.Lock()
-		r.Changes = c.changes[params.at("itemId").str()]
+		r.Changes = c.changes[codexItem{params.at("threadId").str(), params.at("turnId").str(), params.at("itemId").str()}]
 		c.mu.Unlock()
 		if root := params.at("grantRoot").str(); root != "" && len(r.Changes) > 0 {
 			r.Subject = "And anything else in " + root + ", in this thread"
@@ -277,8 +292,7 @@ func (c *codex) ask(id any, method string, params J) {
 			return
 		}
 		name := about.at("tool_name").str()
-		given, _ := json.Marshal(about.at("tool_params").v)
-		isTool, r.Kind, r.Title, r.Subject = true, "other", requestTitle("", params.at("serverName").str()), mcp.Shown(name, given)
+		isTool, r.Kind, r.Title, r.Subject = true, "other", requestTitle("", params.at("serverName").str()), shown(name, about.at("tool_params").v)
 		if slices.ContainsFunc(about.at("persist").list(), func(p J) bool { return p.str() == "session" }) {
 			always = name
 		}
@@ -293,6 +307,9 @@ func (c *codex) ask(id any, method string, params J) {
 		c.emit(wire.Event{Kind: wire.Notice, Text: "Codex asked for something without saying what it is, so the answer was no."})
 		return
 	}
+	if rest := params.without(codexSaid...); !isTool && len(rest) > 0 {
+		r.Subject = strings.TrimSpace(shown(r.Subject, rest))
+	}
 	if r.Options[1].Detail = always + ", in this thread"; always == "" {
 		r.Options = slices.Delete(r.Options, 1, 2)
 	}
@@ -300,6 +317,26 @@ func (c *codex) ask(id any, method string, params J) {
 	c.requests[r.ID] = request
 	c.mu.Unlock()
 	c.emit(question(r))
+}
+
+// place is where a command runs, when that isn't the folder of the thread. The same words do something else there.
+func (c *codex) place(params J) (place string) {
+	if folder := params.at("cwd").str(); folder != "" && !isSameFolder(folder, c.launch.Dir) {
+		place = " in " + folder
+	}
+	if environment := params.at("environmentId").str(); environment != "" && environment != "local" {
+		place += " on " + environment
+	}
+	return place
+}
+
+func isSameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	one, err := os.Stat(a)
+	other, otherErr := os.Stat(b)
+	return err == nil && otherErr == nil && os.SameFile(one, other)
 }
 
 func (c *codex) item(item J, over bool) {
@@ -354,15 +391,19 @@ func (c *codex) item(item J, over bool) {
 
 func codexChanges(item J) (all []wire.Change) {
 	for _, change := range item.at("changes").list() {
-		c := unified(change.at("path").str(), change.at("diff").str())
+		path, text := change.at("path").str(), change.at("diff").str()
+		var c wire.Change
+		switch change.at("kind", "type").str() {
+		// These two come with what is in the file, and that can look like a diff.
+		case "add":
+			c = diff(path, "", strings.TrimSuffix(text, "\n"))
+		case "delete":
+			c = diff(path, strings.TrimSuffix(text, "\n"), "")
+		default:
+			c = unified(path, text)
+		}
 		if to := change.at("kind", "move_path").str(); to != "" {
 			c.Path += " → " + to
-		}
-		if change.at("kind", "type").str() == "delete" {
-			// It comes with what was in the file.
-			for i := range c.Lines {
-				c.Lines[i].Kind = "removed"
-			}
 		}
 		all = append(all, c)
 	}

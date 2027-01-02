@@ -143,14 +143,17 @@ private struct ThoughtView: View {
 
 struct DecisionView: View {
     let title: String, subject: String, choice: String
+    @State private var isWhole = false
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(choice).fontWeight(.medium)
-                Text(subject.isEmpty ? title : subject).font(.system(.footnote, design: subject.isEmpty ? .default : .monospaced)).lineLimit(3)
+                Text(subject.isEmpty ? title : subject).font(.system(.footnote, design: subject.isEmpty ? .default : .monospaced)).lineLimit(isWhole ? nil : 3)
             }
         } icon: { Image(systemName: "hand.raised") }
+        .contentShape(.rect)
+        .onTapGesture { isWhole.toggle() }
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .accessibilityElement(children: .combine)
