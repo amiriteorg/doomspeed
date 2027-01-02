@@ -18,7 +18,8 @@ struct ParticleDrawing {
         case .globe(let from, let to): drawing.globe(from: from, to: to, radius: radius, isDark: isDark)
         case .clock(let zone, let isNight, let frozen): drawing.clock(zone: zone, isNight: isNight, date: frozen ?? date, radius: radius)
         case .surface(let source):
-            drawing.center.x = CGFloat(radius) * 1.25
+            // Turned a little, its corner reaches 1.34 times as far as the radius.
+            drawing.center.x = CGFloat(radius) * 1.35
             drawing.surface(source, radius: radius * 1.12, isDark: isDark)
         // The card says it already.
         case .color, .number, .split, .days, .emoji: break
@@ -150,10 +151,12 @@ struct ParticleDrawing {
 
     // MARK: Surfaces
 
+    /// Fits into what `ParticleView` holds.
+    private static let linePoints: Float = 15_500
+
     private mutating func surface(_ source: String, radius: Float, isDark: Bool) {
         guard let function = Expression(source) else { return }
-        // Each row is a line: its points are closer to each other than they are wide.
-        let rows = 48, columns = 240, span = 2 * Double.pi
+        let rows = 32, columns = 240, span = 2 * Double.pi
         var heights: [Float] = []
         heights.reserveCapacity(rows * columns)
         for row in 0..<rows {
@@ -169,15 +172,38 @@ struct ParticleDrawing {
         if last - first < (high - low) * 1.6 { (low, high) = (first, last) }
         let range = max(high - low, 1e-6)
 
-        let tilt = simd_quatf(angle: -0.62, axis: [1, 0, 0]) * simd_quatf(angle: 0.6, axis: [0, 1, 0])
+        // Each row is a line. Where there is no height, it ends.
+        var lines: [[SIMD3<Float>]] = []
         for row in 0..<rows {
+            var line: [SIMD3<Float>] = []
             for column in 0..<columns {
                 let height = heights[row * columns + column]
-                guard height.isFinite, height >= low - range * 0.05, height <= high + range * 0.05 else { continue }
+                guard height.isFinite, height >= low - range * 0.05, height <= high + range * 0.05 else {
+                    lines.append(line)
+                    line = []
+                    continue
+                }
                 let level = high - low < 1e-6 ? 0.5 : min(max((height - low) / range, 0), 1)
-                let flat = SIMD3<Float>((Float(column) / Float(columns - 1) * 2 - 1) * radius * 0.86, -(level - 0.5) * radius * 0.82, -(Float(row) / Float(rows - 1) * 2 - 1) * radius * 0.86)
-                let place = tilt.act(flat), near = (place.z / radius + 1.2) / 2.4
-                add(place.x, place.y, place.z, size: 1.1 + 1.7 * near, Self.height(level, isDark))
+                line.append([(Float(column) / Float(columns - 1) * 2 - 1) * radius * 0.86, -(level - 0.5) * radius * 0.82, -(Float(row) / Float(rows - 1) * 2 - 1) * radius * 0.86])
+            }
+            lines.append(line)
+        }
+
+        // The points are as far from each other on a slope as on the flat, or the line would come apart there.
+        let length = lines.reduce(Float(0)) { total, line in zip(line, line.dropFirst()).reduce(total) { $0 + simd_distance($1.0, $1.1) } }
+        let step = max(0.9, length / Self.linePoints)
+        let tilt = simd_quatf(angle: -0.62, axis: [1, 0, 0]) * simd_quatf(angle: 0.6, axis: [0, 1, 0])
+        for line in lines {
+            var next: Float = 0
+            for (start, end) in zip(line, line.dropFirst()) {
+                let distance = simd_distance(start, end)
+                while next < distance {
+                    let flat = simd_mix(start, end, SIMD3(repeating: next / distance))
+                    let place = tilt.act(flat), near = (place.z / radius + 1.2) / 2.4
+                    add(place.x, place.y, place.z, size: 1.1 + 1.7 * near, Self.height(0.5 - flat.y / (radius * 0.82), isDark))
+                    next += step
+                }
+                next -= distance
             }
         }
         targets.sort { $0.place.z < $1.place.z }
