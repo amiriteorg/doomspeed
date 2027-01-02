@@ -89,7 +89,7 @@ BUGS = [
     ("runs: a restarted worker waits for the one that it replaces", "services/internal/coordinator/worker.go",
      "return !w.online || w.boot == boot || w.heard.After(since)", "return w.boot == boot || w.heard.After(since)", GO),
     ("runs: an answer counts only while somebody waits for it", "services/internal/coordinator/coordinator.go",
-     "		if w.boot == boot {\n", "		if w.boot == \"\" {\n", GO),
+     "		if w.boot == boot {\n", "		if w.boot == boot && boot == \"\" {\n", GO),
     ("runs: what a dead worker had is sent again", "services/internal/coordinator/worker.go",
      "		w.outbox = slices.DeleteFunc(w.outbox, func(o *outgoing) bool { return o.Sent })",
      '		w.outbox = slices.DeleteFunc(w.outbox, func(o *outgoing) bool { return o.Sent && o.Command.Do != "run" })', GO),
