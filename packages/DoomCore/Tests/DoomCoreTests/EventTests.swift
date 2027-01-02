@@ -93,6 +93,14 @@ import Testing
         #expect(result.answer == "Let me look.\n\nNow.\n\nDone")
     }
 
+    @Test func whatIsAllowedFromNowOnStaysInTheThread() {
+        let always = Approval.Option(id: "always", label: "Always allow", detail: "ls *, in this thread", role: .allowAlways)
+        let approval = Approval(id: "7", title: "Run this command?", subject: "ls", kind: .run, options: [always])
+        #expect(turn([.request(approval), .answered(request: "7", option: "always")]).parts == [
+            .decision(title: "Run this command?", subject: "ls", choice: "Always allow: ls *, in this thread", role: .allowAlways),
+        ])
+    }
+
     @Test func aCallThatWasCutOffDidNotSucceed() {
         let call = Event.tool(ToolUpdate(id: "t", kind: .run, title: "deploy", status: .running))
         #expect(turn([call, .failed("The worker restarted.")]).parts == [.tool(ToolCall(id: "t", kind: .run, title: "deploy", status: .failed))])

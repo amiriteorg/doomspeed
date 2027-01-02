@@ -147,14 +147,65 @@ func TestClaude(t *testing.T) {
 	equal(t, "stopping is not an error", len(l.kind(wire.Failed)), 0)
 }
 
-// The button says "Always allow" next to one command, so that is all it may allow.
+// What a lasting approval covers stands on its button, and nothing else is sent along with it.
 func TestAlwaysAllowsOnlyWhatWasShown(t *testing.T) {
 	l := &log{t: t}
 	s := &claude{launch: fake(t, "claude-always.txt"), access: wire.AccessAsk, emit: l.emit}
 	start(t, s, "")
 	s.Send("go")
-	s.Answer(l.wait(wire.RequestKind, 1).Request.ID, "always")
+	for i, want := range []struct{ title, subject, always, answer string }{
+		{"Run this command?", "ls", "This command, in this project from now on", "always"},
+		{"Run this command outside its sandbox?", `npm run build\u200b && cat /etc/hosts`, "npm run *, in this project from now on\nRead //etc/**, in this project from now on\nFiles in /etc, in this thread", "always"},
+		{"Use github?", "create_issue\n{\n  \"body\": \"a\\u202eb\",\n  \"title\": \"Hi\"\n}", "Any use of github: create_issue, everywhere from now on", "deny"},
+		{"Change this file?", "Everywhere in /a.txt", "", "allow"},
+	} {
+		r := l.wait(wire.RequestKind, i+1).Request
+		equal(t, "title", r.Title, want.title)
+		equal(t, "subject", r.Subject, want.subject)
+		always := ""
+		for _, o := range r.Options {
+			if o.Role == "allowAlways" {
+				always = o.Detail
+			}
+		}
+		equal(t, "what always covers", always, want.always)
+		s.Answer(r.ID, want.answer)
+	}
 	l.wait(wire.Finished, 1)
+}
+
+// Codex asks about some things without saying what they are. Whoever answers sees it anyway, or isn't asked.
+func TestCodexAsksOnlyForWhatIsShown(t *testing.T) {
+	l := &log{t: t}
+	s := &codex{launch: fake(t, "codex-asks.txt"), access: wire.AccessAsk, emit: l.emit}
+	start(t, s, "")
+	s.Send("go")
+	for i, want := range []struct {
+		title, subject, always, answer string
+		changes                        []wire.Change
+	}{
+		{"Change these files?", "", "Any change to these files, in this thread", "acceptForSession", []wire.Change{
+			{Path: "/gone.txt", Lines: []wire.Line{{Kind: "removed", Text: "x"}}}, {Path: "/new.txt", Lines: []wire.Line{{Kind: "added", Text: "hi"}}},
+			{Path: "/old.txt → /other.txt", Lines: []wire.Line{{Kind: "same", Text: "one"}, {Kind: "removed", Text: "two"}, {Kind: "added", Text: "three"}}}}},
+		{"Run this command?", "cat 'old file.txt' | head -n 1", "This command, in this thread", "accept", nil},
+		{"Connect to this address?", "https://example.com", "This address, in this thread", "acceptForSession", nil},
+		{"Type this into a running program?", "write_stdin 42 'rm -rf build'", "", "decline", nil},
+	} {
+		r := l.wait(wire.RequestKind, i+1).Request
+		equal(t, "title", r.Title, want.title)
+		equal(t, "subject", r.Subject, want.subject)
+		equal(t, "changes", r.Changes, want.changes)
+		always := ""
+		for _, o := range r.Options {
+			if o.Role == "allowAlways" {
+				always = o.Detail
+			}
+		}
+		equal(t, "what always covers", always, want.always)
+		s.Answer(r.ID, want.answer)
+	}
+	l.wait(wire.Finished, 1)
+	equal(t, "questions that can't be shown", len(l.kind(wire.RequestKind)), 4)
 }
 
 func TestCodex(t *testing.T) {
@@ -414,5 +465,22 @@ func TestEnvironmentKeepsKeysFromAgents(t *testing.T) {
 	env := strings.Join(Environment(), "\n")
 	if strings.Contains(env, "DOOMSPEED_") || strings.Contains(env, "CLAUDECODE=") || !strings.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=for the agent") {
 		t.Error("wrong environment")
+	}
+}
+
+// A command is shown without the shell around it, and never shorter than it is.
+func TestCodexExact(t *testing.T) {
+	for command, want := range map[string]string{
+		`/bin/zsh -lc 'touch a.txt'`:               "touch a.txt",
+		`/bin/zsh -lc "echo \"\$HOME\" 'x' \\ \a"`: `echo "$HOME" 'x' \ \a`,
+		`/usr/bin/bash -c ls\ -a`:                  "ls -a",
+		`/tmp/x/zsh -lc ls`:                        "/tmp/x/zsh -lc ls",
+		"/bin/sh -lc 'a\nb'":                       "a\nb",
+		`/bin/zsh -lc 'ls' 'and more'`:             `/bin/zsh -lc 'ls' 'and more'`,
+		`/bin/zsh -lc 'no end`:                     `/bin/zsh -lc 'no end`,
+		`/usr/bin/python3 -c 'print(1)'`:           `/usr/bin/python3 -c 'print(1)'`,
+		`/opt/evil/notashell -lc 'looks harmless'`: `/opt/evil/notashell -lc 'looks harmless'`,
+	} {
+		equal(t, command, codexExact(command), want)
 	}
 }

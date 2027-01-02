@@ -14,6 +14,18 @@ SWIFT = ("packages/DoomCore", "swift build --build-tests",
 
 # name, file, what is there, what to put there, and how to check it
 BUGS = [
+    ("approvals: Codex asks to change files and nobody sees which", "services/internal/agent/codex.go",
+     '		r.Changes = c.changes[params.at("itemId").str()]\n', '		r.Subject = first(params.at("reason").str(), "Some files")\n', GO),
+    ("approvals: Codex's summary stands for the command", "services/internal/agent/codex.go",
+     'codexExact(params.at("command").str()), "This command"', 'params.at("commandActions", 0, "command").str(), "This command"', GO),
+    ("approvals: a program that is only called like a shell isn't shown", "services/internal/agent/codex.go",
+     "loginShell.MatchString(words[0]) && ", "", GO),
+    ("approvals: a lasting one doesn't say what it covers", "services/internal/agent/claude.go",
+     "Detail: covers, ", "Detail: covers[:0], ", GO),
+    ("approvals: the thread forgets what was allowed from now on", "packages/DoomCore/Sources/DoomCore/Events/Turn.swift",
+     "chosen?.role == .allowAlways ?", "chosen?.role == .deny ?", SWIFT),
+    ("approvals: characters that nobody sees stay hidden", "services/internal/agent/agent.go",
+     "mcp.Visible(r.Subject)", "r.Subject+\"\"", GO),
     ("typing: every key is announced to the whole screen", "packages/DoomCore/Sources/DoomCore/App/ThreadModel.swift",
      "@ObservationIgnored private var written", "private var written", SWIFT),
     ("typing: a draft from elsewhere doesn't get into the field", "packages/DoomCore/Sources/DoomCore/App/ThreadModel.swift",

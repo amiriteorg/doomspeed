@@ -72,7 +72,9 @@ word or a tap.
 - A run or a paid request is repeated without the owner asking for it.
 - A status, number or progress that nothing measured. That includes "Thinking".
 - A button for something that isn't built.
-- An approval that covers more than what was shown.
+- An approval that covers more than what was shown. An agent's question can leave out what it is about: Codex names only the
+  item when it wants to change files, and its summary of a command drops parts (2 January 2027). So record what the real
+  program sends for each kind of question, show all of it, and answer no by yourself when there is nothing to show.
 - A key or token in the repository, a log, a prompt or an agent's environment.
 - An agent that can read the coordinator's keys or journals.
 - A page that is locked, but can still be heard, typed into or seen in the app switcher.

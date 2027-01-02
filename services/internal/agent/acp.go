@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"encoding/json"
 	"strings"
 	"sync"
 
+	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
 )
 
@@ -221,6 +223,11 @@ func (a *acpSession) permission(id any, params J) {
 	_, changes := acpContent(call)
 	r := &wire.Request{ID: key(id), Kind: acpKind(call.at("kind").str()), Subject: acpTitle(call), Changes: changes, Options: []wire.Option{}}
 	r.Title = requestTitle(r.Kind, a.name)
+	// A title doesn't say what a tool gets.
+	if input := call.at("rawInput"); input.exists() && len(changes) == 0 && (r.Kind == "other" || r.Subject == "") {
+		given, _ := json.Marshal(input.v)
+		r.Subject = mcp.Shown(first(r.Subject, r.Kind), given)
+	}
 	allow := ""
 	for _, o := range params.at("options").list() {
 		role := "choice"
@@ -245,7 +252,7 @@ func (a *acpSession) permission(id any, params J) {
 	}
 	a.requests[r.ID] = id
 	a.mu.Unlock()
-	a.emit(wire.Event{Kind: wire.RequestKind, Request: r})
+	a.emit(question(r))
 }
 
 func (a *acpSession) update(u J) {

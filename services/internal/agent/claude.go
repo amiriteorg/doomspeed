@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
+	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
 )
 
@@ -28,7 +31,9 @@ type claude struct {
 }
 
 type claudeRequest struct {
-	input, suggestions J
+	input J
+	// What is sent along with "Always allow". The button says the same.
+	always []any
 	// Questions are asked one at a time and answered together.
 	asked   int
 	answers object
@@ -150,14 +155,7 @@ func (c *claude) Answer(id, option string) {
 		}
 		response := object{"behavior": "allow", "updatedInput": r.input.v}
 		if option == "always" {
-			var rules []any
-			for _, s := range r.suggestions.list() {
-				// Other suggestions switch the whole session's mode, which the button doesn't say.
-				if t := s.at("type").str(); t == "addRules" || t == "addDirectories" {
-					rules = append(rules, s.v)
-				}
-			}
-			response["updatedPermissions"] = rules
+			response["updatedPermissions"] = r.always
 		}
 		c.respond(id, response)
 		return
@@ -191,23 +189,20 @@ func (c *claude) deny(id string, interrupt bool) {
 
 func (c *claude) ask(id string, request J) {
 	name, input := request.at("tool_name").str(), request.at("input")
-	r := &claudeRequest{input: input, suggestions: request.at("permission_suggestions")}
+	r := &claudeRequest{input: input}
 	event := claudeQuestion(id, input.at("questions", 0))
 	if name == "AskUserQuestion" && input.at("questions", 0).exists() {
 		r.answers = object{}
 	} else {
 		tool := claudeTool(name, input)
 		options := []wire.Option{{ID: "allow", Label: "Allow once", Role: "allow"}}
-		for _, s := range r.suggestions.list() {
-			if s.at("type").str() == "addRules" {
-				options = append(options, wire.Option{ID: "always", Label: "Always allow", Role: "allowAlways"})
-				break
-			}
+		always, covers := claudeAlways(request.at("permission_suggestions"), input.at("command").str())
+		if r.always = always; always != nil {
+			options = append(options, wire.Option{ID: "always", Label: "Always allow", Detail: covers, Role: "allowAlways"})
 		}
 		options = append(options, wire.Option{ID: "deny", Label: "Reject", Role: "deny"})
-		event = wire.Event{Kind: wire.RequestKind, Request: &wire.Request{
-			ID: id, Title: requestTitle(tool.Kind, name), Subject: tool.Title, Kind: tool.Kind, Changes: tool.Changes, Options: options,
-		}}
+		title, subject := claudeAsked(name, input, tool)
+		event = question(&wire.Request{ID: id, Title: title, Subject: subject, Kind: tool.Kind, Changes: tool.Changes, Options: options})
 	}
 	c.mu.Lock()
 	c.pending[id] = r
@@ -221,7 +216,85 @@ func claudeQuestion(id string, q J) wire.Event {
 		label := o.at("label").str()
 		r.Options = append(r.Options, wire.Option{ID: label, Label: label, Detail: o.at("description").str(), Role: "choice"})
 	}
-	return wire.Event{Kind: wire.RequestKind, Request: r}
+	return question(r)
+}
+
+// claudeAlways is what Claude Code suggests to allow from now on, and how the button says it. It can be much more than the
+// question is about: a rule for every command that begins alike, or another folder. What isn't understood here isn't
+// offered, and neither is a new mode for the whole session.
+func claudeAlways(suggestions J, command string) (always []any, covers string) {
+	var lines []string
+	hasRule := false
+	for _, s := range suggestions.list() {
+		where := map[string]string{
+			"session": "in this thread", "localSettings": "in this project from now on", "projectSettings": "in this project from now on",
+			"userSettings": "everywhere from now on",
+		}[s.at("destination").str()]
+		var what []string
+		switch s.at("type").str() {
+		case "addRules":
+			if s.at("behavior").str() == "allow" {
+				for _, rule := range s.at("rules").list() {
+					what = append(what, claudeRule(rule.at("toolName").str(), rule.at("ruleContent").str(), command))
+				}
+			}
+		case "addDirectories":
+			for _, folder := range s.at("directories").list() {
+				what = append(what, "Files in "+folder.str())
+			}
+		}
+		if where == "" || len(what) == 0 {
+			continue
+		}
+		hasRule = hasRule || s.at("type").str() == "addRules"
+		always = append(always, s.v)
+		for _, w := range what {
+			lines = append(lines, w+", "+where)
+		}
+	}
+	if !hasRule {
+		return nil, ""
+	}
+	return always, strings.Join(lines, "\n")
+}
+
+func claudeRule(tool, content, command string) string {
+	switch {
+	case tool == "Bash" && content != "" && content == command && !strings.Contains(content, "*"):
+		return "This command"
+	case tool == "Bash" && content != "" && content != "*":
+		return content
+	case tool == "Bash":
+		return "Any command"
+	case content == "" || content == "*":
+		return "Any use of " + first(claudeTool(tool, J{}).Title, tool)
+	}
+	return tool + " " + content
+}
+
+// claudeAsked is what a person reads before allowing something. A row of the thread may be short, but this leaves nothing out
+// that the tool gets.
+func claudeAsked(name string, input J, t wire.Tool) (title, subject string) {
+	title, subject = requestTitle(t.Kind, name), t.Title
+	isEverywhere := func(j J) bool { return j.at("replace_all").bool() }
+	switch {
+	case name == "Bash" && input.at("dangerouslyDisableSandbox").bool():
+		title = "Run this command outside its sandbox?"
+	case t.Kind == "edit" && (isEverywhere(input) || slices.ContainsFunc(input.at("edits").list(), isEverywhere)):
+		subject = "Everywhere in " + subject
+	case t.Kind == "search" && first(input.at("path").str(), subject) != subject:
+		subject += "\nin " + input.at("path").str()
+	case t.Kind == "agent":
+		subject = strings.TrimSpace(subject + "\n" + input.at("prompt").str())
+	}
+	if name != "ExitPlanMode" && t.Kind == "other" || subject == "" || subject == name {
+		if from, tool, ok := strings.Cut(t.Title, ": "); ok && t.Kind == "other" {
+			title, name = requestTitle("", from), tool
+		}
+		given, _ := json.Marshal(input.v)
+		subject = mcp.Shown(name, given)
+	}
+	return title, subject
 }
 
 func (c *claude) receive(m J) {

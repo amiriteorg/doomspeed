@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ type codex struct {
 	thread, turn  string
 	wantsStop     bool
 	requests      map[string]codexRequest
+	// What a change of files is. Codex says it just before it asks, and the question only names the item.
+	changes map[string][]wire.Change
 	// Reasoning arrives as summaries, raw text or both. Show whichever comes first.
 	thoughts string
 }
@@ -56,7 +59,7 @@ func codexPolicy(access string) (approval, sandbox string, policy object) {
 }
 
 func (c *codex) Start(resume string) (wire.Info, error) {
-	c.requests = map[string]codexRequest{}
+	c.requests, c.changes = map[string]codexRequest{}, map[string][]wire.Change{}
 	r, err := startRPC(c.launch, []string{"app-server"}, c.receive, func(complaint string) { c.emit(wire.Event{Kind: gone, Text: complaint}) })
 	if err != nil {
 		return wire.Info{}, err
@@ -169,6 +172,14 @@ func (c *codex) receive(id any, method string, params J) {
 		c.ask(id, method, params)
 		return
 	}
+	if item := params.at("item"); item.at("type").str() == "fileChange" {
+		c.mu.Lock()
+		c.changes[item.at("id").str()] = codexChanges(item)
+		if method == "item/completed" {
+			delete(c.changes, item.at("id").str())
+		}
+		c.mu.Unlock()
+	}
 	// Helpers run in threads of their own and report over the same connection.
 	c.mu.Lock()
 	own := c.thread
@@ -235,11 +246,30 @@ func (c *codex) ask(id any, method string, params J) {
 	r := &wire.Request{ID: key(id), Options: []wire.Option{
 		{ID: "accept", Label: "Allow once", Role: "allow"}, {ID: "acceptForSession", Label: "Always allow", Role: "allowAlways"}, {ID: "decline", Label: "Reject", Role: "deny"},
 	}}
+	isTool, always := false, "" // what "Always allow" goes for
 	switch method {
 	case "item/commandExecution/requestApproval":
-		r.Kind, r.Title, r.Subject = "run", "Run this command?", codexCommand(params)
+		r.Kind, r.Title, r.Subject, always = "run", "Run this command?", codexExact(params.at("command").str()), "This command"
+		if to := params.at("networkApprovalContext"); to.exists() {
+			r.Kind, r.Title, r.Subject, always = "web", "Connect to this address?", "", "This address"
+			if host := to.at("host").str(); host != "" {
+				r.Subject = to.at("protocol").str() + "://" + host
+			}
+		}
+		switch params.at("kind").str() {
+		case "writeStdin":
+			r.Title, always = "Type this into a running program?", ""
+		case "humanCommand":
+			always = "" // Codex asks for it anew each time
+		}
 	case "item/fileChange/requestApproval":
-		r.Kind, r.Title, r.Subject = "edit", "Change these files?", first(params.at("reason").str(), params.at("grantRoot").str())
+		r.Kind, r.Title, always = "edit", "Change these files?", "Any change to these files"
+		c.mu.Lock()
+		r.Changes = c.changes[params.at("itemId").str()]
+		c.mu.Unlock()
+		if root := params.at("grantRoot").str(); root != "" && len(r.Changes) > 0 {
+			r.Subject = "And anything else in " + root + ", in this thread"
+		}
 	case "mcpServer/elicitation/request":
 		about := params.at("_meta")
 		if about.at("codex_approval_kind").str() != "mcp_tool_call" {
@@ -248,20 +278,28 @@ func (c *codex) ask(id any, method string, params J) {
 		}
 		name := about.at("tool_name").str()
 		given, _ := json.Marshal(about.at("tool_params").v)
-		r.Kind, r.Title, r.Subject = "other", requestTitle("", params.at("serverName").str()), mcp.Shown(name, given)
+		isTool, r.Kind, r.Title, r.Subject = true, "other", requestTitle("", params.at("serverName").str()), mcp.Shown(name, given)
 		if slices.ContainsFunc(about.at("persist").list(), func(p J) bool { return p.str() == "session" }) {
-			r.Options[1].Detail = name + ", in this thread"
-		} else {
-			r.Options = slices.Delete(r.Options, 1, 2)
+			always = name
 		}
 	default:
 		c.rpc.refuse(id, method)
 		return
 	}
+	request := codexRequest{id, isTool}
+	if r.Subject == "" && len(r.Changes) == 0 {
+		// Nobody can say yes to what can't be shown.
+		c.rpc.reply(id, request.answer("decline"))
+		c.emit(wire.Event{Kind: wire.Notice, Text: "Codex asked for something without saying what it is, so the answer was no."})
+		return
+	}
+	if r.Options[1].Detail = always + ", in this thread"; always == "" {
+		r.Options = slices.Delete(r.Options, 1, 2)
+	}
 	c.mu.Lock()
-	c.requests[r.ID] = codexRequest{id, method == "mcpServer/elicitation/request"}
+	c.requests[r.ID] = request
 	c.mu.Unlock()
-	c.emit(wire.Event{Kind: wire.RequestKind, Request: r})
+	c.emit(question(r))
 }
 
 func (c *codex) item(item J, over bool) {
@@ -293,11 +331,10 @@ func (c *codex) item(item J, over bool) {
 		}
 	case "fileChange":
 		t.Kind = "edit"
+		t.Changes = codexChanges(item)
 		var paths []string
-		for _, change := range item.at("changes").list() {
-			path := change.at("path").str()
-			paths = append(paths, path)
-			t.Changes = append(t.Changes, unified(path, change.at("diff").str()))
+		for _, change := range t.Changes {
+			paths = append(paths, change.Path)
 		}
 		t.Title = strings.Join(paths, ", ")
 	case "mcpToolCall":
@@ -315,7 +352,80 @@ func (c *codex) item(item J, over bool) {
 	c.emit(wire.Event{Kind: wire.ToolKind, Tool: t})
 }
 
-// codexCommand is what Codex was asked to run, without the login shell that it wraps around everything.
+func codexChanges(item J) (all []wire.Change) {
+	for _, change := range item.at("changes").list() {
+		c := unified(change.at("path").str(), change.at("diff").str())
+		if to := change.at("kind", "move_path").str(); to != "" {
+			c.Path += " → " + to
+		}
+		if change.at("kind", "type").str() == "delete" {
+			// It comes with what was in the file.
+			for i := range c.Lines {
+				c.Lines[i].Kind = "removed"
+			}
+		}
+		all = append(all, c)
+	}
+	return all
+}
+
+// loginShell is a shell that came with the system or its package manager. An agent can name any program as its shell, and one
+// from elsewhere is part of what it asks for.
+var loginShell = regexp.MustCompile(`^(/usr|/usr/local|/opt/homebrew)?/bin/(ba|z)?sh$`)
+
+// codexExact is a whole command, without the login shell that Codex wraps around everything.
+func codexExact(command string) string {
+	if words := shellWords(command); len(words) == 3 && loginShell.MatchString(words[0]) && (words[1] == "-lc" || words[1] == "-c") {
+		return words[2]
+	}
+	return command
+}
+
+// shellWords takes a command apart as a shell does. It is nil when the quotes don't add up.
+func shellWords(command string) (words []string) {
+	var word strings.Builder
+	quote, inWord, escaped := rune(0), false, false
+	for _, r := range command {
+		switch {
+		case escaped:
+			if quote == '"' && !strings.ContainsRune("$`\"\\\n", r) {
+				word.WriteRune('\\')
+			}
+			if r != '\n' {
+				word.WriteRune(r)
+			}
+			escaped = false
+		case r == '\\' && quote != '\'':
+			escaped, inWord = true, true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				word.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t' || r == '\n':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 || escaped {
+		return nil
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words
+}
+
+// codexCommand names what was run. Codex's own summary leaves parts out, so it only helps when there is nothing else.
 func codexCommand(item J) string {
 	var commands []string
 	for _, a := range item.at("commandActions").list() {
@@ -323,7 +433,7 @@ func codexCommand(item J) string {
 			commands = append(commands, command)
 		}
 	}
-	return first(strings.Join(commands, " && "), item.at("command").str())
+	return first(codexExact(item.at("command").str()), strings.Join(commands, " && "))
 }
 
 func codexKind(item J) string {
