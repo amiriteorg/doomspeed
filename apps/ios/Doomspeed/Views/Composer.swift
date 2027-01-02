@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Everything made of glass at the bottom of the screen. It is one container, so the pieces melt into each other.
 struct Composer: View {
-    @Bindable var thread: ThreadModel
+    let thread: ThreadModel
 
     @Environment(AppModel.self) private var app
     @Namespace private var glass
@@ -41,7 +41,7 @@ struct Composer: View {
     // MARK: The field
 
     /// An old thread is opened to read it, and before anything is connected there is nobody to write to.
-    private var isForWriting: Bool { !thread.draft.isEmpty || thread.isEmpty && !app.connections.isEmpty }
+    private var isForWriting: Bool { thread.hasDraft || thread.isEmpty && !app.connections.isEmpty }
 
     private var placeholder: String {
         if thread.isRunning { return "Add the next command" }
@@ -61,23 +61,21 @@ struct Composer: View {
     private var words: some View {
         HStack(alignment: .bottom, spacing: 6) {
             ZStack(alignment: .topLeading) {
-                if thread.draft.isEmpty {
+                if !thread.hasDraft {
                     Text(placeholder).font(Font(UIFont.preferredFont(forTextStyle: thread.isEmpty ? Theme.command : .body))).foregroundStyle(.secondary).lineLimit(1).padding(.leading, Theme.caret + 3).allowsHitTesting(false).accessibilityHidden(true)
                 }
-                PromptEditor(text: $thread.draft, isFocused: $isFocused, understood: thread.reading?.understood, isLarge: thread.isEmpty, onReturn: { submit() })
+                PromptEditor(thread: thread, given: thread.given, isFocused: $isFocused, isLarge: thread.isEmpty) { submit() }
             }
             .padding(.vertical, 15)
             .contentShape(.rect)
             .onTapGesture { isFocused = true }
             HStack(spacing: 0) {
                 if thread.isRunning { stopButton }
-                if !isEmpty { sendButton }
+                if thread.hasWords { sendButton }
             }
             .padding(.vertical, 4)
         }
     }
-
-    private var isEmpty: Bool { thread.draft.allSatisfy(\.isWhitespace) }
 
     @ViewBuilder private var sendButton: some View {
         let label = Image(systemName: "arrow.up")
@@ -120,7 +118,7 @@ struct Composer: View {
     }
 
     private func submit(_ way: ThreadModel.Way = .best) {
-        guard !isEmpty else { return }
+        guard thread.hasWords else { return }
         guard thread.keepsInstant || !app.workspace.isMissing(thread.route) else {
             // The words stay where they are until there is someone to send them to.
             app.sheet = .route

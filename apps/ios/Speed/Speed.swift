@@ -51,13 +51,17 @@ enum Speed {
 
     private static var window: UIWindow { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.rootViewController != nil }! }
     private static func find<T: UIView>(_ type: T.Type, in view: UIView) -> [T] { ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { find(type, in: $0) } }
+    private static var worked = 0.0
     private static var prompt: PromptTextView { find(PromptTextView.self, in: window).first! }
 
     /// Milliseconds until the first picture after something was done. What keeps the main thread busy keeps this picture away.
+    /// The next picture is up to 17 ms away whatever the work, so `worked` says how long the main thread had to do for it.
     private static func shown(_ work: () -> Void) async -> Double {
         let pictures = Pictures()
         await wait(0.03)
         let start = CACurrentMediaTime()
+        // The last thing that the main thread does before it rests.
+        CFRunLoopAddObserver(CFRunLoopGetMain(), CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in worked = (CACurrentMediaTime() - start) * 1000 }, .commonModes)
         work()
         await wait(0.2)
         pictures.stop()
@@ -82,9 +86,13 @@ enum Speed {
             let view = prompt
             view.becomeFirstResponder()
             await wait(1)
-            var all: [Double] = []
-            for letter in text { await all.append(shown { view.insertText(String(letter)) }) }
+            var all: [Double] = [], work: [Double] = []
+            for letter in text {
+                await all.append(shown { view.insertText(String(letter)) })
+                work.append(worked)
+            }
             say(name, all)
+            say("\(name), work", work)
             app.workspace.current.draft = ""
         }
     }

@@ -14,6 +14,10 @@ SWIFT = ("packages/DoomCore", "swift build --build-tests",
 
 # name, file, what is there, what to put there, and how to check it
 BUGS = [
+    ("typing: every key is announced to the whole screen", "packages/DoomCore/Sources/DoomCore/App/ThreadModel.swift",
+     "@ObservationIgnored private var written", "private var written", SWIFT),
+    ("typing: a draft from elsewhere doesn't get into the field", "packages/DoomCore/Sources/DoomCore/App/ThreadModel.swift",
+     "            given += 1\n", "", SWIFT),
     ("journal: an event that is sent twice is written twice", "services/internal/coordinator/coordinator.go",
      "s.boot == b.Boot && e.N <= s.n", "s.boot == b.Boot && e.N < s.n && false", GO),
     ("journal: what a failed write left is read later", "services/internal/coordinator/journal.go",

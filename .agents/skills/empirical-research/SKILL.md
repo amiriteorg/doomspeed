@@ -52,6 +52,13 @@ a word was there after 27 to 30 ms at p95 instead of 34 to 36, and no more pictu
 changed (iPhone 18 Pro Max, 2 January 2027, four rounds in turn). The test keeps the screen at 120 pictures in a second while
 it looks. Whether iOS lets it fall lower when nobody looks wasn't measured.
 
+A key costs what iOS needs for it, and nothing of ours on top. The field shows a letter by itself and hands it to the
+thread, and a view only hears of it when something around the field changes: there is a draft or none, another line, an
+answer. Until the work for a key was done, a bare text view took 4 to 5.5 ms of the main thread, a new thread 6 to 7.4 and a
+long one 6.6 to 9. Now both take 4.4 to 5.1 (medians in the simulator, 2 January 2027, in turn). Only moving the field into a
+view of its own saved less than 1 ms, because each key still laid out everything around it. Find such things with a time
+profile of a bare view next to ours: what only ours has is ours.
+
 The list of a thread leaves out a row whose id it has seen before, and says nothing. After a change to its rows, scroll
 through a thread in which an agent answered in several parts. Open one that ends with a long table ten times: one picture
 can be right by chance. Flick up in it, and look whether each picture goes on where the last one stopped.

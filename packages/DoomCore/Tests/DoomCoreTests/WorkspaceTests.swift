@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import DoomCore
 
@@ -100,6 +101,23 @@ import Testing
         let pictures = Double(app.measurements.summaries.first { $0.kind == .apply }?.count ?? 0)
         #expect(pictures > 0 && pictures <= (ContinuousClock.now - start) / .seconds(1) * 120 + 1)
         #expect(app.current.turns[0].turn.answer == words + " ")
+    }
+
+    /// Whoever hears about a key is laid out again for it, so nobody does unless something around the field changes.
+    @Test func onlyWhatChangesTheScreenIsAnnounced() throws {
+        let app = try launch(), thread = app.current!
+        func changes(_ change: () -> Void) -> Bool {
+            let heard = Shared(false)
+            withObservationTracking { _ = (thread.draft, thread.given, thread.hasDraft, thread.hasWords, thread.reading) } onChange: { heard.withLock { $0 = true } }
+            change()
+            return heard.withLock { $0 }
+        }
+        #expect(changes { thread.type(" ") } && thread.hasDraft && !thread.hasWords)
+        #expect(changes { thread.type(" w") } && thread.hasWords)
+        #expect(!changes { thread.type(" why") } && thread.draft == " why")
+        #expect(changes { thread.draft = "from elsewhere" })
+        #expect(changes { thread.type("12 km in miles") } && thread.reading != nil)
+        #expect(changes { thread.type("") } && !thread.hasDraft && !thread.hasWords && thread.reading == nil)
     }
 
     @Test func stoppingKeepsWhatArrived() async throws {
