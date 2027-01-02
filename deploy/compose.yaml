@@ -1,4 +1,6 @@
 # The coordinator as an app on hostile. README.md says how to get the image's name and where the two secrets come from.
+# The journal is backed up each night. The coordinator stops for that moment.
+x-hostile: { backup: daily }
 services:
   coordinator:
     # "hostile build" prints the name. This one doesn't exist.
