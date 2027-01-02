@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -53,6 +54,14 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 		"--permission-prompt-tool", "stdio", "--permission-mode", claudeMode(c.access),
 		// Without this, switching to full access later in the session is refused.
 		"--allow-dangerously-skip-permissions",
+		// It trusts every project here. One could start programs, allow its own commands and change where the sign-in is sent.
+		// So only the owner's settings count, and the project is a second folder, from which just its words are read.
+		"--setting-sources", "user", "--add-dir", c.launch.Dir,
+	}
+	launch := c.launch
+	launch.Env = append(slices.Clip(launch.Env), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1")
+	if words := filepath.Join(c.launch.Dir, "AGENTS.md"); isFile(words) && !isFile(filepath.Join(c.launch.Dir, "CLAUDE.md")) && !isFile(filepath.Join(c.launch.Dir, ".claude", "CLAUDE.md")) {
+		args = append(args, "--append-system-prompt-file", words) // it isn't read from a second folder
 	}
 	if c.model != "" {
 		args = append(args, "--model", c.model)
@@ -71,7 +80,7 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 	}
 	ready := make(chan error, 1)
 	c.ready, c.pending, c.tools = ready, map[string]*claudeRequest{}, map[string]string{}
-	p, err := startProcess(c.launch, args, c.receive, func(complaint string) {
+	p, err := startProcess(launch, args, c.receive, func(complaint string) {
 		c.settle(notReady(complaint, "Claude Code stopped before it was ready."))
 		c.emit(wire.Event{Kind: gone, Text: complaint})
 	})
@@ -84,6 +93,11 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.info, err
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func (c *claude) settle(err error) {

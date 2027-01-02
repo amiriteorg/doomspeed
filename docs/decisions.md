@@ -3,6 +3,24 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## Agents read what a project says, and not what it sets
+
+2 January 2027. A project can bring settings for the agents that work in it: programs to start, commands that need no
+question, somebody else who answers, another address for the sign-in. Claude Code asks whether to trust a project, but not
+when a program starts it. Codex trusts a folder for good as soon as a thread starts there with the right to write. So a
+project that somebody else wrote could run what it wanted on the worker, with "Asks first" on and without a question. Tried
+with Claude Code 2.1.358 and Codex 0.180.0.
+
+- **Claude Code** only gets the owner's own settings. It still reads `CLAUDE.md`, the rules next to it and `AGENTS.md`.
+- **Codex** starts every thread without the right to write, and gets it with each prompt. So it never trusts a folder by
+  itself. Its questions always go to the owner, whatever its own settings say.
+
+The price: Claude Code doesn't know the skills, commands and helpers of a project by itself, nor `CLAUDE.local.md`. It can
+read them as files. To get them back, the app would show what a project brings and ask the owner about it. Whoever trusts a
+folder in Codex itself has decided that for doomspeed too.
+
+Agents that speak ACP have settings of their own, and those weren't tried.
+
 ## Codex reads stored web pages, and not the pages themselves
 
 2 January 2027. Codex never asks before it searches the web or opens a page. It has no setting for that, and its hooks

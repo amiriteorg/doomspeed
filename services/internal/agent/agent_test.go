@@ -418,27 +418,61 @@ func TestReadingAccounts(t *testing.T) {
 	}
 }
 
-// Codex opens web pages without a question. Unless we say otherwise, its own settings decide whether that is a stored copy or
-// the page itself.
-func TestCodexOpensNoPageUnasked(t *testing.T) {
-	for _, c := range []struct{ name, resume, toolbox string }{{"new", "", ""}, {"new, with tools", "", "http://127.0.0.1:1/ticket"}, {"resumed", "t1", ""}, {"resumed, with tools", "t1", "http://127.0.0.1:1/ticket"}} {
-		t.Run(c.name, func(t *testing.T) {
-			s := &codex{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `while read -r line; do case "$line" in
-				*'"initialize"'*) echo '{"id":1,"result":{}}';;
-				*'"thread/'*) printf '%s' "$line" >asked; exit 1;;
-			esac; done`, "sh"}, Dir: t.TempDir()}, toolbox: c.toolbox, access: wire.AccessAsk, emit: (&log{t: t}).emit}
-			t.Cleanup(s.Close)
-			if _, err := s.Start(c.resume); err == nil {
-				t.Fatal("started without an answer")
+// What a project brings along can start programs, answer questions in the owner's place and open web pages. Codex follows
+// it in a folder that it trusts, and it trusts one as soon as a thread there starts with the right to write. A person's own
+// settings can name somebody else who answers, and open pages too.
+func TestCodexFollowsNoSettingsOfAProject(t *testing.T) {
+	for _, resume := range []string{"", "t1"} {
+		for _, access := range []string{wire.AccessAsk, wire.AccessEdits, wire.AccessFull} {
+			for _, toolbox := range []string{"", "http://127.0.0.1:1/ticket"} {
+				s := &codex{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `while read -r line; do case "$line" in
+					*'"initialize"'*) echo '{"id":1,"result":{}}';;
+					*'"thread/'*) printf '%s' "$line" >asked; exit 1;;
+				esac; done`, "sh"}, Dir: t.TempDir()}, toolbox: toolbox, access: access, emit: (&log{t: t}).emit}
+				t.Cleanup(s.Close)
+				if _, err := s.Start(resume); err == nil {
+					t.Fatal("started without an answer")
+				}
+				asked, err := os.ReadFile(filepath.Join(s.launch.Dir, "asked"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				params := js(t, string(asked)).at("params")
+				what := " with " + access + resume + toolbox
+				equal(t, "rights at the start"+what, params.at("sandbox").str(), "read-only")
+				equal(t, "who answers"+what, params.at("approvalsReviewer").str(), "user")
+				equal(t, "web pages"+what, params.at("config", "web_search").str(), "cached")
+				equal(t, "our tools"+what, params.at("config", "mcp_servers", server, "url").str(), toolbox)
 			}
-			asked, err := os.ReadFile(filepath.Join(s.launch.Dir, "asked"))
-			if err != nil {
+		}
+	}
+}
+
+// Claude Code trusts every project when a program starts it. So it gets what a project says, and not what it sets.
+func TestClaudeFollowsNoSettingsOfAProject(t *testing.T) {
+	for _, c := range []struct {
+		files string
+		extra bool // AGENTS.md comes as a file of its own
+	}{{"", false}, {"AGENTS.md", true}, {"CLAUDE.md", false}, {"AGENTS.md CLAUDE.md", false}, {"AGENTS.md .claude/CLAUDE.md", false}, {"AGENTS.md/folder", false}} {
+		dir := t.TempDir()
+		for _, name := range strings.Fields(c.files) {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			config := js(t, string(asked)).at("params", "config")
-			equal(t, "web pages", config.at("web_search").str(), "cached")
-			equal(t, "our tools", config.at("mcp_servers", server, "url").str(), c.toolbox)
-		})
+			if err := os.WriteFile(path, []byte("words"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := &claude{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `printf '%s ' "$@" >args; printf '%s' "$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" >variable
+			echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, "sh"}, Dir: dir}, access: wire.AccessFull, emit: (&log{t: t}).emit}
+		start(t, s, "")
+		args, _ := os.ReadFile(filepath.Join(dir, "args"))
+		variable, _ := os.ReadFile(filepath.Join(dir, "variable"))
+		if !strings.Contains(string(args), "--setting-sources user --add-dir "+dir+" ") || string(variable) != "1" {
+			t.Errorf("%q: %s, %s", c.files, args, variable)
+		}
+		equal(t, "AGENTS.md of "+c.files, strings.Contains(string(args), "--append-system-prompt-file "+filepath.Join(dir, "AGENTS.md")+" "), c.extra)
 	}
 }
 
