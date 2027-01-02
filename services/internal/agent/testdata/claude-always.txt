@@ -4,4 +4,11 @@
 > {"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls"}],"behavior":"allow","destination":"localSettings"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}
 # Exactly the rule for this command, and nothing after it.
 < "type":"addRules"}]}
+> {"type":"control_request","request_id":"ask-2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm run build\u200b && cat /etc/hosts","dangerouslyDisableSandbox":true},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm run *"},{"toolName":"Read","ruleContent":"//etc/**"}],"behavior":"allow","destination":"localSettings"},{"type":"addDirectories","directories":["/etc"],"destination":"session"}]}}
+< "type":"addDirectories"}]}
+> {"type":"control_request","request_id":"ask-3","request":{"subtype":"can_use_tool","tool_name":"mcp__github__create_issue","input":{"title":"Hi","body":"a\u202eb"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"mcp__github__create_issue"}],"behavior":"allow","destination":"userSettings"}]}}
+< "behavior":"deny"
+# Only a rule that says where it counts is offered.
+> {"type":"control_request","request_id":"ask-4","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{"file_path":"/a.txt","old_string":"a","new_string":"b","replace_all":true},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Edit"}],"behavior":"allow","destination":"somewhere"}]}}
+< "behavior":"allow"
 > {"type":"result","subtype":"success","is_error":false,"result":"","usage":{"output_tokens":1}}

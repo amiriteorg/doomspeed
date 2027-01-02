@@ -1,0 +1,24 @@
+<INIT "method":"initialize"
+> {"id":$INIT,"result":{}}
+< "method":"initialized"
+<THREAD "method":"thread/start"
+<MODELS "method":"model/list"
+> {"id":$MODELS,"result":{"data":[]}}
+> {"id":$THREAD,"result":{"thread":{"id":"t1"},"model":"m"}}
+<TURN "method":"turn/start"
+> {"id":$TURN,"result":{"turn":{"id":"u1","status":"inProgress"}}}
+# As Codex 0.180.0 sends it: the question says nothing about the files, only the item before it does.
+> {"method":"item/started","params":{"item":{"type":"fileChange","id":"fc","status":"inProgress","changes":[{"path":"/gone.txt","kind":{"type":"delete"},"diff":"x\n"},{"path":"/new.txt","kind":{"type":"add"},"diff":"hi\n"},{"path":"/old.txt","kind":{"type":"update","move_path":"/other.txt"},"diff":"@@ -1,2 +1,2 @@\n one\n-two\n+three\n"}]},"threadId":"t1","turnId":"u1"}}
+> {"method":"item/fileChange/requestApproval","id":0,"params":{"threadId":"t1","turnId":"u1","itemId":"fc","reason":null,"grantRoot":null}}
+< "result":{"decision":"acceptForSession"}
+# Its summary of a command leaves things out. The command doesn't.
+> {"method":"item/commandExecution/requestApproval","id":1,"params":{"kind":"command","threadId":"t1","turnId":"u1","itemId":"a","reason":"Just a look","command":"/opt/homebrew/bin/zsh -lc \"cat 'old file.txt' | head -n 1\"","commandActions":[{"type":"read","command":"cat 'old file.txt'"}]}}
+< "result":{"decision":"accept"}
+> {"method":"item/commandExecution/requestApproval","id":2,"params":{"kind":"command","threadId":"t1","turnId":"u1","itemId":"b","reason":null,"networkApprovalContext":{"host":"example.com","protocol":"https"},"command":null,"commandActions":null}}
+< "result":{"decision":"acceptForSession"}
+> {"method":"item/commandExecution/requestApproval","id":3,"params":{"kind":"writeStdin","threadId":"t1","turnId":"u1","itemId":"c","command":"write_stdin 42 'rm -rf build'","commandActions":[]}}
+< "result":{"decision":"decline"}
+# Nobody can say yes to what can't be shown.
+> {"method":"item/fileChange/requestApproval","id":4,"params":{"threadId":"t1","turnId":"u1","itemId":"unknown","reason":"Trust me"}}
+< "result":{"decision":"decline"}
+> {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed","error":null}}}

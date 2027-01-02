@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"doomspeed/internal/wire"
 )
@@ -19,8 +22,10 @@ type acpSession struct {
 	access  string
 	session string
 	// While an old session loads, the agent repeats the whole conversation, which the journal has already.
-	replaying   bool
-	requests    map[string]any
+	replaying bool
+	requests  map[string]any
+	// What was said about each open call. A question only has to name it.
+	calls       map[string]map[string]any
 	setsModel   bool   // models are changed with a method of their own
 	modelOption string // or with this setting
 	lastMessage string
@@ -195,16 +200,6 @@ func (a *acpSession) Close() {
 	}
 }
 
-func (a *acpSession) Answer(request, option string) {
-	a.mu.Lock()
-	id, open := a.requests[request]
-	delete(a.requests, request)
-	a.mu.Unlock()
-	if open {
-		a.rpc.reply(id, object{"outcome": object{"outcome": "selected", "optionId": option}})
-	}
-}
-
 func (a *acpSession) receive(id any, method string, params J) {
 	switch {
 	case method == "session/update" && id == nil:
@@ -216,36 +211,163 @@ func (a *acpSession) receive(id any, method string, params J) {
 	}
 }
 
+// acpCancel is the no of an agent that offers none which counts only once.
+const acpCancel = "doomspeed:cancel"
+
+func (a *acpSession) Answer(request, option string) {
+	a.mu.Lock()
+	id, open := a.requests[request]
+	delete(a.requests, request)
+	a.mu.Unlock()
+	if open {
+		a.decide(id, option)
+	}
+}
+
+func (a *acpSession) decide(id any, option string) {
+	outcome := object{"outcome": "selected", "optionId": option}
+	if option == acpCancel {
+		outcome = object{"outcome": "cancelled"}
+	}
+	a.rpc.reply(id, object{"outcome": outcome})
+}
+
 func (a *acpSession) permission(id any, params J) {
-	call := params.at("toolCall")
-	_, changes := acpContent(call)
-	r := &wire.Request{ID: key(id), Kind: acpKind(call.at("kind").str()), Subject: acpTitle(call), Changes: changes, Options: []wire.Option{}}
-	r.Title = requestTitle(r.Kind, a.name)
-	allow := ""
+	a.mu.Lock()
+	call, access := a.described(params.at("toolCall")), a.access
+	a.mu.Unlock()
+	kind := call.at("kind").str()
+	r := &wire.Request{ID: key(id), Kind: acpKind(kind), Options: []wire.Option{}}
+	r.Title = first(map[string]string{"delete": "Delete this?", "move": "Move this?"}[kind], requestTitle(r.Kind, a.name))
+	r.Subject, r.Changes = acpAsked(call)
+	isKnown := strings.TrimSpace(r.Subject) != "" || len(r.Changes) > 0
+
+	// What a button does is said in our words, and what the agent calls it stands below.
+	allow, deny := "", acpCancel
 	for _, o := range params.at("options").list() {
-		role := "choice"
+		option, name := o.at("optionId").str(), strings.TrimSpace(o.at("name").str())
+		detail := ""
+		if saysMore(name) {
+			detail = a.name + " calls it “" + name + "”"
+		}
 		switch o.at("kind").str() {
 		case "allow_once":
-			role = "allow"
-			allow = first(allow, o.at("optionId").str())
+			allow = first(allow, option)
+			r.Options = append(r.Options, wire.Option{ID: option, Label: "Allow once", Detail: detail, Role: "allow"})
 		case "allow_always":
-			role = "allowAlways"
-		case "reject_once", "reject_always":
-			role = "deny"
+			if detail != "" { // or nobody knows for what
+				r.Options = append(r.Options, wire.Option{ID: option, Label: "Always allow", Detail: detail, Role: "allowAlways"})
+			}
+		case "reject_once":
+			if deny == acpCancel && option != "" {
+				deny = option
+			}
 		}
-		option := o.at("optionId").str()
-		r.Options = append(r.Options, wire.Option{ID: option, Label: first(o.at("name").str(), option), Role: role})
 	}
-	a.mu.Lock()
 	// These agents have no access setting to pass on, so the choice made in the app is applied to what they ask.
-	if allow != "" && (a.access == wire.AccessFull || a.access == wire.AccessEdits && r.Kind == "edit") {
-		a.mu.Unlock()
-		a.rpc.reply(id, object{"outcome": object{"outcome": "selected", "optionId": allow}})
+	if allow != "" && (access == wire.AccessFull || access == wire.AccessEdits && r.Kind == "edit" && isKnown) {
+		a.decide(id, allow)
 		return
 	}
+	// Nobody can say yes to what can't be shown.
+	why := ""
+	if !isKnown {
+		why = " asked for something without saying what it is, so the answer was no."
+	} else if len(r.Options) == 0 {
+		why = " only takes a yes for good and doesn’t say what for, so the answer was no."
+	}
+	if why != "" {
+		a.decide(id, deny)
+		a.emit(wire.Event{Kind: wire.Notice, Text: a.name + why})
+		return
+	}
+	r.Options = append(r.Options, wire.Option{ID: deny, Label: "Reject", Role: "deny"})
+	a.mu.Lock()
 	a.requests[r.ID] = id
 	a.mu.Unlock()
-	a.emit(wire.Event{Kind: wire.RequestKind, Request: r})
+	a.emit(question(r))
+}
+
+// saysMore is whether the name of a button says anything but yes: what for, or that it is something else after all.
+func saysMore(name string) bool {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) })
+	return slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(justYes, w) })
+}
+
+var justYes = strings.Fields("yes ok okay sure allow approve accept permit grant run proceed continue once always forever it this that the and for in from now on don t ask again session chat thread conversation project workspace folder")
+
+// described adds what was said about a call before. Call it with the lock.
+func (a *acpSession) described(call J) J {
+	all := maps.Clone(a.calls[call.at("toolCallId").str()])
+	if all == nil {
+		all = map[string]any{}
+	}
+	now, _ := call.v.(map[string]any)
+	for k, v := range now {
+		if v != nil {
+			all[k] = v
+		}
+	}
+	return J{all}
+}
+
+// acpAsked is all that is known about a call. Its title is only what the agent calls it. Left out is what the question says
+// already, word for word.
+func acpAsked(call J) (subject string, changes []wire.Change) {
+	text, changes := acpContent(call)
+	input := call.at("rawInput")
+	title := strings.TrimSpace(acpTitle(call))
+	rest := input.without()
+	if title != "" && title == strings.TrimSpace(input.at("command").str()) {
+		rest = input.without("command", "description")
+	}
+	isFile := func(path string) bool {
+		return path == title || slices.ContainsFunc(changes, func(c wire.Change) bool { return c.Path == path })
+	}
+	maps.DeleteFunc(rest, func(k string, v any) bool {
+		said, isText := v.(string)
+		switch k {
+		case "path", "file_path", "filePath":
+			return isText && isFile(said)
+		case "old_string", "oldString", "oldText", "new_string", "newString", "newText", "content":
+			return isText && slices.ContainsFunc(changes, func(c wire.Change) bool { return said == side(c, "removed") || said == side(c, "added") })
+		}
+		return false
+	})
+	subject = title
+	switch given := input.v.(type) {
+	case nil:
+	case map[string]any:
+		if len(rest) > 0 {
+			subject = shown(title, rest)
+		}
+	case string:
+		if given != title {
+			subject += "\n" + given
+		}
+	default:
+		subject = shown(title, given)
+	}
+	for _, l := range call.at("locations").list() {
+		if path := l.at("path").str(); !isFile(path) {
+			subject += "\n" + path
+		}
+	}
+	if text != nil && *text != title {
+		subject += "\n" + *text
+	}
+	return strings.TrimSpace(subject), changes
+}
+
+// side is the text before or after a change.
+func side(c wire.Change, kind string) string {
+	var lines []string
+	for _, l := range c.Lines {
+		if l.Kind == "same" || l.Kind == kind {
+			lines = append(lines, l.Text)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (a *acpSession) update(u J) {
@@ -279,6 +401,16 @@ func (a *acpSession) update(u J) {
 		if id == "" {
 			return
 		}
+		a.mu.Lock()
+		if status := u.at("status").str(); status == "completed" || status == "failed" {
+			delete(a.calls, id)
+		} else {
+			if a.calls == nil {
+				a.calls = map[string]map[string]any{}
+			}
+			a.calls[id], _ = a.described(u).v.(map[string]any)
+		}
+		a.mu.Unlock()
 		t := &wire.Tool{ID: id, Title: acpTitle(u)}
 		if u.at("kind").exists() {
 			t.Kind = acpKind(u.at("kind").str())

@@ -83,7 +83,12 @@ public struct Turn: Sendable, Equatable, Codable, Identifiable {
         case .answered(let id, let option):
             if let request = approvals.first(where: { $0.id == id }) {
                 let chosen = request.options.first { $0.id == option }
-                parts.append(.decision(title: request.title, subject: request.subject, choice: chosen?.label ?? option, role: chosen?.role))
+                // What was allowed from now on can be more than what was asked about, so the thread keeps saying what it was.
+                let covers = chosen?.role == .allowAlways ? chosen?.detail ?? "" : ""
+                let choice = [chosen?.label ?? option, covers].filter { !$0.isEmpty }.joined(separator: ": ")
+                let files = request.changes.map(\.path).filter { $0 != request.subject }
+                let subject = (files + [request.subject]).filter { !$0.isEmpty }.joined(separator: "\n")
+                parts.append(.decision(title: request.title, subject: subject, choice: choice, role: chosen?.role))
             }
             approvals.removeAll { $0.id == id }
         case .requestClosed(let id): approvals.removeAll { $0.id == id }

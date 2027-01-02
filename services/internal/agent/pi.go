@@ -281,5 +281,5 @@ func (s *pi) ask(e J) {
 	default:
 		return
 	}
-	s.emit(wire.Event{Kind: wire.RequestKind, Request: r})
+	s.emit(question(r))
 }

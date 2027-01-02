@@ -2,6 +2,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"doomspeed/internal/mcp"
 	"doomspeed/internal/wire"
 )
 
@@ -197,6 +199,34 @@ func planStatus(s string) string {
 		return "done"
 	}
 	return "pending"
+}
+
+// question is what a person reads before answering. Characters that can't be seen, or that change the order of others, are
+// written out, so that it reads like what would happen.
+func question(r *wire.Request) wire.Event {
+	r.Title, r.Subject = mcp.Visible(r.Title), mcp.Visible(r.Subject)
+	for i, o := range r.Options {
+		r.Options[i].Label, r.Options[i].Detail = mcp.Visible(o.Label), mcp.Visible(o.Detail)
+	}
+	changes := r.Changes
+	r.Changes = nil
+	for _, c := range changes {
+		lines := make([]wire.Line, len(c.Lines))
+		for i, l := range c.Lines {
+			lines[i] = wire.Line{Kind: l.Kind, Text: mcp.Visible(strings.TrimSuffix(l.Text, "\r"))}
+		}
+		r.Changes = append(r.Changes, wire.Change{Path: mcp.Visible(c.Path), Lines: lines})
+	}
+	return wire.Event{Kind: wire.RequestKind, Request: r}
+}
+
+// shown is a call with everything that it gets. The question that it goes into writes out what can't be seen.
+func shown(name string, arguments any) string {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false) // "a && b" is easier to read than "a \u0026\u0026 b"
+	_ = e.Encode(arguments)
+	return mcp.Call(name, bytes.TrimSpace(b.Bytes()))
 }
 
 func requestTitle(kind, name string) string {

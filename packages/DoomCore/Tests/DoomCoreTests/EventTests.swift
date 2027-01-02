@@ -93,6 +93,27 @@ import Testing
         #expect(result.answer == "Let me look.\n\nNow.\n\nDone")
     }
 
+    @Test func whatIsAllowedFromNowOnStaysInTheThread() {
+        let always = Approval.Option(id: "always", label: "Always allow", detail: "ls *, in this thread", role: .allowAlways)
+        let approval = Approval(id: "7", title: "Run this command?", subject: "ls", kind: .run, options: [always])
+        #expect(turn([.request(approval), .answered(request: "7", option: "always")]).parts == [
+            .decision(title: "Run this command?", subject: "ls", choice: "Always allow: ls *, in this thread", role: .allowAlways),
+        ])
+    }
+
+    @Test func whichFilesItWasAboutStaysInTheThread() {
+        func subject(_ subject: String, _ paths: String...) -> String? {
+            let yes = Approval.Option(id: "yes", label: "Allow once", role: .allow)
+            let approval = Approval(id: "7", title: "Change these files?", subject: subject, kind: .edit, changes: paths.map { FileChange(path: $0, lines: []) }, options: [yes])
+            guard case .decision(_, let subject, _, _) = turn([.request(approval), .answered(request: "7", option: "yes")]).parts.first else { return nil }
+            return subject
+        }
+        #expect(subject("", "/a.txt", "/b.txt") == "/a.txt\n/b.txt")
+        #expect(subject("And anything else in /c", "/a.txt") == "/a.txt\nAnd anything else in /c")
+        #expect(subject("/a.txt", "/a.txt") == "/a.txt")
+        #expect(subject("And anything else in /app-backup", "/app") == "/app\nAnd anything else in /app-backup")
+    }
+
     @Test func aCallThatWasCutOffDidNotSucceed() {
         let call = Event.tool(ToolUpdate(id: "t", kind: .run, title: "deploy", status: .running))
         #expect(turn([call, .failed("The worker restarted.")]).parts == [.tool(ToolCall(id: "t", kind: .run, title: "deploy", status: .failed))])
