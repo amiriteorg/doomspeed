@@ -75,6 +75,7 @@ enum Speed {
         for (name, thread, text) in [
             ("a key, new thread", nil, "please look at the tests and tell me why the second one fails"), ("a key, long thread", "long", "please look at the tests and tell me why the second one fails"),
             ("a key and its answer, sum", nil, "17% of 3400"), ("a key and its answer, clock", nil, "time in lisbon"), ("a key and its answer, plot", nil, "plot sin(x)*2"),
+            ("a key and its answer, map", nil, "distance from lisbon to tokyo"),
         ] {
             if let thread { app.workspace.select(thread) } else { app.workspace.startNew() }
             await wait(1)

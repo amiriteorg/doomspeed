@@ -87,6 +87,9 @@ import Testing
         }
         for (text, name) in ["DEPLOY_TOKEN": "DEPLOY_TOKEN", "deploy token": "DEPLOY_TOKEN", "1é-key2": "E_KEY2", "工": "", String(repeating: "a", count: 90): String(repeating: "A", count: 64)] { #expect(Vault.Secret.name(for: text) == name) }
         #expect(Connector.known.allSatisfy { $0.address.scheme == "https" && Connector.name(for: $0.id, besides: []) == $0.id })
+        // Who a server is, its address says. Its name is only what somebody called it.
+        #expect(Connector(name: "my-code", title: "My code", host: "api.githubcopilot.com", state: .ready).known?.id == "github")
+        #expect(Connector(name: "github", title: "GitHub", host: "github.example.com", state: .ready).known == nil)
     }
 }
 

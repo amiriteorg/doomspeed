@@ -90,6 +90,9 @@ public struct Connector: Sendable, Hashable, Codable, Identifiable {
         Known("vercel", "Vercel", "https://mcp.vercel.com"),
     ]
 
+    /// Told by its address. Anybody can call a server "GitHub".
+    public var known: Known? { Self.known.first { $0.address.host() == host } }
+
     /// Reads what a person types. All of it counts: some servers have the project or the key in the address.
     public static func address(_ text: String) throws -> URL {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

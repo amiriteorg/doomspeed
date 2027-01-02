@@ -2,29 +2,26 @@ import DoomCore
 import simd
 import UIKit
 
-/// The places particles gather in to draw an answer. Built on the CPU, once per change.
+/// The places particles gather in to draw an answer: so close to each other that people see lines and land, not dots. Built on
+/// the CPU, once per change.
 struct ParticleDrawing {
     var targets: [ParticleTarget] = []
     var center: CGPoint
     var rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
     var backLimit: Float = -1e6
 
-    static func make(_ scene: Instant.Scene, in card: CGSize, isDark: Bool, at date: Date, capacity: Int) -> ParticleDrawing {
+    static func make(_ scene: Instant.Scene, in card: CGSize, isDark: Bool, at date: Date) -> ParticleDrawing {
         let radius = Float(min(card.width * 0.4, card.height * 0.45))
         // On the left, in line with the words under it.
         var drawing = ParticleDrawing(center: CGPoint(x: CGFloat(radius), y: card.height / 2))
         switch scene {
         case .globe(let from, let to): drawing.globe(from: from, to: to, radius: radius, isDark: isDark)
         case .clock(let zone, let isNight, let frozen): drawing.clock(zone: zone, isNight: isNight, date: frozen ?? date, radius: radius)
-        case .split(let shares, let tip): drawing.split(shares: shares, tip: tip, radius: radius, isDark: isDark)
         case .surface(let source):
             drawing.center.x = CGFloat(radius) * 1.25
             drawing.surface(source, radius: radius * 1.12, isDark: isDark)
-        case .emoji(let emoji):
-            drawing.picture(of: NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: 160)]), size: radius * 2, capacity: capacity)
-        // The answer is a word or a colour, and the card says it already.
-        case .color, .number: break
-        case .days(let count): drawing.days(count, radius: radius, isDark: isDark, capacity: capacity)
+        // The card says it already.
+        case .color, .number, .split, .days, .emoji: break
         }
         return drawing
     }
@@ -44,10 +41,10 @@ struct ParticleDrawing {
 
     // MARK: Globe
 
-    /// Dots on land, in rows of latitude.
+    /// The land, in rows of latitude. They are so close to each other that it is one surface.
     private static let land: [SIMD3<Float>] = {
         var dots: [SIMD3<Float>] = []
-        let step = 1.22
+        let step = 0.9
         for latitude in stride(from: -84.0, through: 84, by: step) {
             let count = max(1, Int((360 / step * cos(latitude * .pi / 180)).rounded()))
             for column in 0..<count {
@@ -61,7 +58,7 @@ struct ParticleDrawing {
     private mutating func globe(from: Place?, to: Place?, radius: Float, isDark: Bool) {
         let ink = Self.ink(isDark), light = Self.light(isDark)
         targets.reserveCapacity(Self.land.count + 900)
-        for dot in Self.land { add(dot.x * radius, dot.y * radius, dot.z * radius, size: radius * 0.0152, ink) }
+        for dot in Self.land { add(dot.x * radius, dot.y * radius, dot.z * radius, size: radius * 0.023, ink) }
 
         let places = [from, to].compactMap(\.self)
         for place in places {
@@ -151,46 +148,17 @@ struct ParticleDrawing {
         }
     }
 
-    // MARK: Bills and days
-
-    private mutating func split(shares: Int, tip: Double, radius: Float, isDark: Bool) {
-        let ink = Self.ink(isDark), light = Self.light(isDark)
-        let total = 2600, each = max(12, total / shares)
-        let columns = Int(ceil((Double(shares) * 1.0).squareRoot())), rows = (shares + columns - 1) / columns
-        let cell = radius * 2 / Float(max(columns, rows)), disc = shares == 1 ? radius : cell * 0.47
-        let dot = disc / Float(each).squareRoot() * 1.12
-        // The tip is the outer rim of every share, in proportion.
-        let rim = Int((Double(each) * tip / (1 + tip)).rounded())
-        for share in 0..<shares {
-            let row = share / columns, inRow = min(columns, shares - row * columns), column = share % columns
-            let x = (Float(column) - Float(inRow - 1) / 2) * cell, y = (Float(row) - Float(rows - 1) / 2) * cell
-            for index in 0..<each {
-                let angle = Float(index) * 2.39996, distance = disc * ((Float(index) + 0.5) / Float(each)).squareRoot()
-                add(x + cos(angle) * distance, y + sin(angle) * distance, size: dot, index >= each - rim ? light : ink)
-            }
-        }
-    }
-
-    private mutating func days(_ count: Int, radius: Float, isDark: Bool, capacity: Int) {
-        let shown = max(1, min(count, capacity)), ink = Self.ink(isDark), light = Self.light(isDark)
-        let dot = min(radius * 1.2, radius / Float(shown).squareRoot() * 1.25)
-        for index in 0..<shown {
-            let angle = Float(index) * 2.39996, distance = (radius - dot / 2) * ((Float(index) + 0.5) / Float(shown)).squareRoot()
-            // Today is in the middle.
-            add(shown == 1 ? 0 : cos(angle) * distance, shown == 1 ? 0 : sin(angle) * distance, size: dot, index == 0 ? light : ink)
-        }
-    }
-
     // MARK: Surfaces
 
     private mutating func surface(_ source: String, radius: Float, isDark: Bool) {
         guard let function = Expression(source) else { return }
-        let side = 92, span = 2 * Double.pi
+        // Each row is a line: its points are closer to each other than they are wide.
+        let rows = 48, columns = 240, span = 2 * Double.pi
         var heights: [Float] = []
-        heights.reserveCapacity(side * side)
-        for row in 0..<side {
-            for column in 0..<side {
-                let x = (Double(column) / Double(side - 1) * 2 - 1) * span, y = (Double(row) / Double(side - 1) * 2 - 1) * span
+        heights.reserveCapacity(rows * columns)
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let x = (Double(column) / Double(columns - 1) * 2 - 1) * span, y = (Double(row) / Double(rows - 1) * 2 - 1) * span
                 heights.append(Float(function(x: x, y: y)))
             }
         }
@@ -202,12 +170,12 @@ struct ParticleDrawing {
         let range = max(high - low, 1e-6)
 
         let tilt = simd_quatf(angle: -0.62, axis: [1, 0, 0]) * simd_quatf(angle: 0.6, axis: [0, 1, 0])
-        for row in 0..<side {
-            for column in 0..<side {
-                let height = heights[row * side + column]
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let height = heights[row * columns + column]
                 guard height.isFinite, height >= low - range * 0.05, height <= high + range * 0.05 else { continue }
                 let level = high - low < 1e-6 ? 0.5 : min(max((height - low) / range, 0), 1)
-                let flat = SIMD3<Float>((Float(column) / Float(side - 1) * 2 - 1) * radius * 0.86, -(level - 0.5) * radius * 0.82, -(Float(row) / Float(side - 1) * 2 - 1) * radius * 0.86)
+                let flat = SIMD3<Float>((Float(column) / Float(columns - 1) * 2 - 1) * radius * 0.86, -(level - 0.5) * radius * 0.82, -(Float(row) / Float(rows - 1) * 2 - 1) * radius * 0.86)
                 let place = tilt.act(flat), near = (place.z / radius + 1.2) / 2.4
                 add(place.x, place.y, place.z, size: 1.1 + 1.7 * near, Self.height(level, isDark))
             }
@@ -221,37 +189,5 @@ struct ParticleDrawing {
         return level < 0.5
             ? simd_mix(Theme.particle(low), Theme.particle(middle), SIMD4(repeating: level * 2))
             : simd_mix(Theme.particle(middle), Theme.particle(high), SIMD4(repeating: level * 2 - 1))
-    }
-
-    // MARK: Pictures
-
-    /// Draws an emoji small and turns every pixel into a particle.
-    private mutating func picture(of text: NSAttributedString, size: Float, capacity: Int) {
-        let line = CTLineCreateWithAttributedString(text), box = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let bounds = box.isEmpty || box.width.isInfinite ? CTLineGetBoundsWithOptions(line, []) : box
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        let aspect = Float(bounds.width / bounds.height)
-        // As many pixels as there are particles, or as few as still look crisp.
-        let rows = max(min(Int(size / 1.9), Int((Float(capacity) * 1.25 / aspect).squareRoot())), 8), columns = max(Int(Float(rows) * aspect), 4), padding = 1
-        guard let context = CGContext(
-            data: nil, width: columns + padding * 2, height: rows + padding * 2, bitsPerComponent: 8, bytesPerRow: (columns + padding * 2) * 4,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return }
-        let scale = CGFloat(rows) / bounds.height
-        context.translateBy(x: CGFloat(padding), y: CGFloat(padding))
-        context.scaleBy(x: scale, y: scale)
-        context.textPosition = CGPoint(x: -bounds.minX, y: -bounds.minY)
-        CTLineDraw(line, context)
-        guard let data = context.data else { return }
-        let bytes = data.bindMemory(to: UInt8.self, capacity: context.bytesPerRow * context.height), gap = size / Float(rows)
-        for row in 0..<context.height {
-            for column in 0..<context.width {
-                let pixel = bytes + row * context.bytesPerRow + column * 4
-                guard pixel[3] > 110, targets.count < capacity else { continue }
-                let alpha = Float(pixel[3])
-                let x = (Float(column) - Float(context.width - 1) / 2) * gap, y = (Float(row) - Float(context.height - 1) / 2) * gap
-                add(x, y, size: gap * 1.22, [Float(pixel[0]) / alpha, Float(pixel[1]) / alpha, Float(pixel[2]) / alpha, 1])
-            }
-        }
     }
 }

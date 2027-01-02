@@ -183,7 +183,7 @@ private struct TopBar: View {
         HStack(spacing: 9) {
             if let route = thread.route {
                 let label = app.workspace.label(of: route, session: thread.session)
-                Glyph(id: route.glyph, name: label.name, size: 16)
+                Glyph(id: route.glyph, name: label.name, size: 20)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(label.name).font(.subheadline.weight(.semibold))
                     Text(isMissing ? "Not connected" : detail(route, label.place)).font(.caption2).foregroundStyle(isMissing ? AnyShapeStyle(Theme.bad) : AnyShapeStyle(.secondary))
@@ -217,6 +217,6 @@ private struct BarSymbol: View {
 }
 
 extension Route {
-    /// Which of the small dotted pictures stands for it.
+    /// Whose mark stands for it.
     var glyph: String { switch self { case .model(let provider, _): provider; case .agent(let agent): agent.agent } }
 }

@@ -8,8 +8,8 @@ struct SettingsView: View {
     var body: some View {
         let connections = app.connections
         List {
+            if connections.providers.isEmpty { Section { ChatGPTButton() } header: { Text("Models") } }
             Section {
-                if connections.providers.isEmpty { ChatGPTButton() }
                 ForEach(connections.providers) { provider in
                     if provider == .chatGPT {
                         NavigationLink { ChatGPTView() } label: { ListRow(glyph: provider.id, name: provider.name, detail: connections.chatGPTAccount?.email ?? "Signed in") }
@@ -18,7 +18,7 @@ struct SettingsView: View {
                     }
                 }
                 NavigationLink("Add an account or key") { ProviderList() }
-            } header: { Text("Models") }
+            } header: { if !connections.providers.isEmpty { Text("Models") } }
             .listRowBackground(Theme.sheet)
 
             ForEach(connections.hosts) { HostSection(host: $0) }
@@ -140,7 +140,7 @@ private struct AboutView: View {
             Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 Link("Source", destination: URL(string: "https://github.com/amiriteorg/doomspeed")!)
-            } footer: { Text("Cities and coastlines are from Natural Earth. The pictures of agents and providers are our own drawings. doomspeed isn’t affiliated with any of them.") }
+            } footer: { Text("Cities and coastlines are from Natural Earth. The marks of agents, providers and connectors belong to their makers, and only say who is meant. doomspeed isn’t affiliated with any of them.") }
             .listRowBackground(Theme.sheet)
         }
         .page("About")

@@ -32,6 +32,8 @@ var rules = []rule{
 	{"these words aren't ours", `^apps/.*\.swift$`, ``, `(?i)"[^"\n]*\b(magic|oops|supercharge|unleash|seamless|playground|bot buddy|mission accomplished)\b[^"\n]*"`},
 	{"no exclamation marks in what people read", `^apps/.*\.swift$`, ``, `"[A-Z][a-z][^"\n]*[a-z]!"`},
 	{"keys belong in the Keychain", `^(apps|packages)/.*\.swift$`, ``, `(?i)(UserDefaults|@AppStorage|@SceneStorage)[^\n]*(token|secret|apikey|api key|password)`},
+	{"Apple draws a mark wrong when the numbers of its path touch each other", `/Marks/.*\.svg$`, ``, `\sd="[^"]*(\d-\d|\.\d+\.)`},
+	{"a mark is only shapes, and takes the colour of the words", `/Marks/.*\.svg$`, ``, `(?i)<(script|style|image|use|text|foreignObject)\b|href|url\(|\son\w+=|(fill|stroke)="#[^"]*[1-9a-f]`},
 	{"nothing is sent without encryption", `(\.plist|project\.yml)$`, ``, `NSAllowsArbitraryLoads\b`},
 	{"this repository is public: no paths on somebody's own computer", `.`, ``, `/Users/[a-z][a-z0-9_-]*/`},
 	{"actions run with their exact commit", `^\.github/workflows/`, ``, `uses:\s*[^\s#]+@(v?\d|main|master)[^\s]{0,20}(\s|$)`},
@@ -109,6 +111,9 @@ func TestTheRulesFindWhatTheyAreFor(t *testing.T) {
 		{"apps/ios/Doomspeed/A.swift", `Text("All done!")`},
 		{"apps/ios/Doomspeed/A.swift", `@AppStorage("apiKey") var key`},
 		{"apps/ios/project.yml", "NSAllowsArbitraryLoads: true"},
+		{"apps/ios/Doomspeed/Assets.xcassets/Marks/a.imageset/a.svg", `<svg><image href="https://example.com/a.png"/></svg>`},
+		{"apps/ios/Doomspeed/Assets.xcassets/Marks/a.imageset/a.svg", `<svg><path fill="#FF4126" d="M0 0"/></svg>`},
+		{"apps/ios/Doomspeed/Assets.xcassets/Marks/a.imageset/a.svg", `<svg><path d="M4 4a1.5.5 0 01.5.5"/></svg>`},
 		{"docs/a.md", "see /Us" + "ers/ada/notes.txt"},
 		{".github/workflows/a.yml", "- uses: actions/checkout@v7\n"},
 		{"README.md", "sk-" + "ant-" + strings.Repeat("a1", 20)},
@@ -131,5 +136,37 @@ func TestTheRulesFindWhatTheyAreFor(t *testing.T) {
 				t.Errorf("%q is fine, but: %s", fine.text, r.why)
 			}
 		}
+	}
+}
+
+// Without this, one that is added later would get a letter, and nobody would notice.
+func TestEverybodyHasTheirMark(t *testing.T) {
+	letters := map[string]bool{"context7": true, "deepwiki": true, "dirac": true, "vtcode": true} // no drawing of theirs is free to use and only shapes
+	read := func(path string) string {
+		text, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	others, seen := read("apps/ios/Doomspeed/Views/Theme.swift"), 0
+	for path, names := range map[string]string{
+		"packages/DoomCore/Sources/DoomCore/Models/Provider.swift": `Provider\(id: "(\w+)"`,
+		"packages/DoomCore/Sources/DoomCore/Host/Vault.swift":      `\bKnown\("(\w+)"`,
+		"services/internal/agent/agent.go":                         `(?m)^\s*(?:acp\(|\{Agent: wire\.Agent\{ID: )"(\w+)"`,
+	} {
+		for _, found := range regexp.MustCompile(names).FindAllStringSubmatch(read(path), -1) {
+			id := found[1]
+			if other := regexp.MustCompile(`"` + id + `": "(\w+)"`).FindStringSubmatch(others); other != nil {
+				id = other[1]
+			}
+			seen++
+			if _, err := os.Stat(filepath.Join(root, "apps/ios/Doomspeed/Assets.xcassets/Marks", id+".imageset", id+".svg")); (err == nil) == letters[id] {
+				t.Errorf("%s: %q needs a mark, or a place among those that get a letter", path, id)
+			}
+		}
+	}
+	if seen < 50 {
+		t.Errorf("only %d agents, providers and connectors were found", seen)
 	}
 }
