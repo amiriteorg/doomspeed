@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -156,8 +157,8 @@ func TestAlwaysAllowsOnlyWhatWasShown(t *testing.T) {
 	start(t, s, "")
 	s.Send("go")
 	for i, want := range []struct{ title, subject, always, answer string }{
-		{"Run this command?", "ls", "This command, in this project from now on", "always"},
-		{"Run this command outside its sandbox?", "npm run build⟨U+200B⟩ && cat /etc/hosts", "Commands like “npm run *”, in this project from now on\nRead “//etc/**”, in this project from now on\nFiles in /etc, in this thread", "always"},
+		{"Run this command?", "ls", "This command, in this thread", "always"},
+		{"Run this command outside its sandbox?", "npm run build⟨U+200B⟩ && cat /etc/hosts", "Commands like “npm run *”, in this thread\nRead “//etc/**”, in this thread\nFiles in /etc, in this thread", "always"},
 		{"Use github?", "create_issue\n{\n  \"body\": \"a⟨U+202E⟩b\",\n  \"title\": \"Hi\"\n}", "Any use of github: create_issue, everywhere from now on", "deny"},
 		{"Change this file?", "Everywhere in /a.txt", "", "allow"},
 	} {
@@ -415,6 +416,106 @@ func TestReadingAccounts(t *testing.T) {
 		{"antigravity", "Error: not signed in; run 'agy login' to sign in\n", false, wire.Account{Agent: "antigravity", State: "out"}},
 	} {
 		equal(t, c.agent, accounts[c.agent].understand(c.agent, c.output, c.ok), c.want)
+	}
+}
+
+// What a project brings along can start programs, answer questions in the owner's place and open web pages. Codex follows
+// it in a folder that it trusts, and it trusts one as soon as a thread there starts with the right to write. A person's own
+// settings can name somebody else who answers, and open pages too.
+func TestCodexFollowsNoSettingsOfAProject(t *testing.T) {
+	for _, resume := range []string{"", "t1"} {
+		for _, access := range []string{wire.AccessAsk, wire.AccessEdits, wire.AccessFull} {
+			for _, toolbox := range []string{"", "http://127.0.0.1:1/ticket"} {
+				s := &codex{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `while read -r line; do case "$line" in
+					*'"initialize"'*) echo '{"id":1,"result":{}}';;
+					*'"thread/'*) printf '%s' "$line" >asked; exit 1;;
+				esac; done`, "sh"}, Dir: t.TempDir()}, toolbox: toolbox, access: access, emit: (&log{t: t}).emit}
+				t.Cleanup(s.Close)
+				if _, err := s.Start(resume); err == nil {
+					t.Fatal("started without an answer")
+				}
+				asked, err := os.ReadFile(filepath.Join(s.launch.Dir, "asked"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				params := js(t, string(asked)).at("params")
+				what := " with " + access + resume + toolbox
+				equal(t, "rights at the start"+what, params.at("sandbox").str(), "read-only")
+				equal(t, "who answers"+what, params.at("approvalsReviewer").str(), "user")
+				equal(t, "web pages"+what, params.at("config", "web_search").str(), "cached")
+				equal(t, "our tools"+what, params.at("config", "mcp_servers", server, "url").str(), toolbox)
+			}
+		}
+	}
+}
+
+// Claude Code trusts every project when a program starts it. So it gets what a project says, and not what it sets. What it
+// doesn't read itself that way comes with the first message.
+func TestClaudeFollowsNoSettingsOfAProject(t *testing.T) {
+	const below, skills = "Before you work in a folder below this one, read the CLAUDE.md or AGENTS.md in it", "skills are in .claude/skills"
+	for _, c := range []struct {
+		name, folder string
+		files        map[string]string
+		handed, not  []string // what comes with the first message, in this order, and what doesn't
+		itself       string   // whether Claude Code reads the project's own files, "1" if it isn't there
+	}{
+		{"nothing", ".", map[string]string{}, []string{below}, []string{skills, "says:"}, ""},
+		{"AGENTS.md", ".", map[string]string{"AGENTS.md": "ONE"}, []string{"/AGENTS.md says:\n\nONE", below}, nil, ""},
+		{"CLAUDE.md", ".", map[string]string{"CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}, ""},
+		{"inner CLAUDE.md", ".", map[string]string{".claude/CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}, ""},
+		{"the folders above", "a/b", map[string]string{"CLAUDE.md": "ONE", ".claude/CLAUDE.md": "TWO", "AGENTS.md": "NOT THIS", "a/AGENTS.md": "THREE", "a/b/AGENTS.md": "FOUR", "a/b/c/AGENTS.md": "NOT THIS"},
+			[]string{"/CLAUDE.md says:\n\nONE", "/.claude/CLAUDE.md says:\n\nTWO", "/a/AGENTS.md says:\n\nTHREE", "/a/b/AGENTS.md says:\n\nFOUR"}, []string{"NOT THIS"}, ""},
+		{"one that names the other", "a", map[string]string{"CLAUDE.md": "@AGENTS.md", "AGENTS.md": "ONE"}, []string{"@AGENTS.md", "/AGENTS.md says:\n\nONE"}, nil, ""},
+		{"one that names the other from inside", "a", map[string]string{".claude/CLAUDE.md": "@../AGENTS.md", "AGENTS.md": "ONE"}, []string{"@../AGENTS.md", "/AGENTS.md says:\n\nONE"}, nil, ""},
+		{"above the workspace", "a", map[string]string{"../AGENTS.md": "ONE", "AGENTS.md": "TWO"}, []string{"TWO"}, []string{"ONE"}, ""},
+		{"skills", ".", map[string]string{".claude/skills/x/SKILL.md": "ONE"}, []string{skills}, []string{"ONE"}, ""},
+		{"too much", ".", map[string]string{"AGENTS.md": strings.Repeat("x", 300<<10)}, []string{below}, []string{"xxx"}, ""},
+		{"a link to the same", "a", map[string]string{"AGENTS.md": "ONE", "a/CLAUDE.md": "-> ../AGENTS.md", "CLAUDE.md": "-> AGENTS.md"}, []string{"/CLAUDE.md says:\n\nONE", below}, nil, ""},
+		{"a link to something else", ".", map[string]string{"AGENTS.md": "-> secrets", "secrets": "ONE"}, []string{below}, []string{"ONE"}, ""},
+		{"not a file", ".", map[string]string{"AGENTS.md/x": "ONE"}, []string{below}, []string{"ONE"}, ""},
+		{"its own file leads to something else", ".", map[string]string{"CLAUDE.md": "-> secrets", "secrets": "ONE", "AGENTS.md": "TWO"}, []string{"TWO"}, []string{"ONE"}, "0"},
+		{"its inner file leads to something else", ".", map[string]string{".claude/CLAUDE.md": "-> ../secrets", "secrets": "ONE", "CLAUDE.md": "TWO"}, []string{"/CLAUDE.md says:\n\nTWO"}, []string{"ONE"}, "0"},
+		{"an empty one", ".", map[string]string{"CLAUDE.md": "", "AGENTS.md": "ONE"}, []string{"ONE"}, nil, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "workspace")
+			dir := filepath.Join(root, c.folder)
+			c.files[c.folder+"/.keep"] = ""
+			for name, text := range c.files {
+				path := filepath.Join(root, name)
+				write := func() error { return os.WriteFile(path, []byte(text), 0o600) }
+				if to, isLink := strings.CutPrefix(text, "-> "); isLink {
+					write = func() error { return os.Symlink(to, path) }
+				}
+				if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), write()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := t.TempDir()
+			s := &claude{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `cd "$0"; printf '%s ' "$@" >args; printf '%s' "$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" >variable
+				read -r line; printf '%s' "$line" >first
+				echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, out}, Dir: dir, Root: root}, access: wire.AccessFull, emit: (&log{t: t}).emit}
+			start(t, s, "")
+			read := func(name string) string { data, _ := os.ReadFile(filepath.Join(out, name)); return string(data) }
+			// Claude Code records what comes with the first message, and would go on with that when the thread is opened again.
+			if !strings.Contains(read("args"), "--setting-sources user --add-dir "+dir+" --system-prompt-snapshot off ") || read("variable") != first(c.itself, "1") {
+				t.Errorf("%s, %s", read("args"), read("variable"))
+			}
+			handed := js(t, read("first")).at("request", "appendSystemPrompt").str()
+			at := 0
+			for _, words := range c.handed {
+				n := strings.Index(handed[at:], words)
+				if n < 0 {
+					t.Fatalf("no %q where it should be in %q", words, handed)
+				}
+				at += n + len(words)
+			}
+			for _, words := range c.not {
+				if strings.Contains(handed, words) {
+					t.Errorf("%q is in %q", words, handed)
+				}
+			}
+		})
 	}
 }
 

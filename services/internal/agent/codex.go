@@ -50,14 +50,14 @@ func (r codexRequest) answer(option string) object {
 	return object{"action": option}
 }
 
-func codexPolicy(access string) (approval, sandbox string, policy object) {
+func codexPolicy(access string) (approval string, sandbox object) {
 	switch access {
 	case wire.AccessEdits:
-		return "on-request", "workspace-write", object{"type": "workspaceWrite"}
+		return "on-request", object{"type": "workspaceWrite"}
 	case wire.AccessFull:
-		return "never", "danger-full-access", object{"type": "dangerFullAccess"}
+		return "never", object{"type": "dangerFullAccess"}
 	}
-	return "on-request", "read-only", object{"type": "readOnly"}
+	return "on-request", object{"type": "readOnly"}
 }
 
 func (c *codex) Start(resume string) (wire.Info, error) {
@@ -85,13 +85,18 @@ func (c *codex) Start(resume string) (wire.Info, error) {
 		}
 		models <- out
 	}()
-	approval, sandbox, _ := codexPolicy(c.access)
-	params := object{"cwd": c.launch.Dir, "approvalPolicy": approval, "sandbox": sandbox}
+	approval, _ := codexPolicy(c.access)
+	// Codex never asks before it reads a web page. So it gets OpenAI's stored copy, whatever its own settings say. With full
+	// access it turns to the page itself, and back again when somebody takes that away.
+	config := object{"web_search": "cached"}
+	if c.toolbox != "" {
+		config["mcp_servers"] = object{server: object{"url": c.toolbox, "tool_timeout_sec": patience / 1000, "default_tools_approval_mode": "approve"}}
+	}
+	// A thread that starts with the right to write makes Codex trust the folder for good, and then it follows what the project
+	// sets: programs to start, and who answers its questions. So the rights come with each prompt, and the owner answers.
+	params := object{"cwd": c.launch.Dir, "approvalPolicy": approval, "sandbox": "read-only", "approvalsReviewer": "user", "config": config}
 	if c.model != "" {
 		params["model"] = c.model
-	}
-	if c.toolbox != "" {
-		params["config"] = object{"mcp_servers": object{server: object{"url": c.toolbox, "tool_timeout_sec": patience / 1000, "default_tools_approval_mode": "approve"}}}
 	}
 	method := "thread/start"
 	if resume != "" {
@@ -111,8 +116,8 @@ func (c *codex) Start(resume string) (wire.Info, error) {
 func (c *codex) Send(prompt string) {
 	c.mu.Lock()
 	c.wantsStop, c.thoughts = false, ""
-	approval, _, policy := codexPolicy(c.access)
-	params := object{"threadId": c.thread, "input": []object{{"type": "text", "text": prompt}}, "approvalPolicy": approval, "sandboxPolicy": policy}
+	approval, sandbox := codexPolicy(c.access)
+	params := object{"threadId": c.thread, "input": []object{{"type": "text", "text": prompt}}, "approvalPolicy": approval, "sandboxPolicy": sandbox}
 	if c.model != "" {
 		params["model"] = c.model
 	}

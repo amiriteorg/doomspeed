@@ -117,7 +117,7 @@ func (s *session) open(spec wire.Session) (agent.Session, wire.Info, error) {
 				return nil, wire.Info{}, err
 			}
 		}
-		a, err = d.Open(dir, spec.Model, spec.Access, tools, func(e wire.Event) { s.receive(a, e) })
+		a, err = d.Open(dir, s.worker.config.Root, spec.Model, spec.Access, tools, func(e wire.Event) { s.receive(a, e) })
 		if err != nil {
 			return nil, wire.Info{}, err
 		}

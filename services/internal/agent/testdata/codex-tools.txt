@@ -1,7 +1,7 @@
 <INIT "method":"initialize"
 > {"id":$INIT,"result":{}}
 < "method":"initialized"
-<THREAD "config":{"mcp_servers":{"doomspeed":{"default_tools_approval_mode":"approve","tool_timeout_sec":86400,"url":"http://127.0.0.1:1/ticket"}}}
+<THREAD "config":{"mcp_servers":{"doomspeed":{"default_tools_approval_mode":"approve","tool_timeout_sec":86400,"url":"http://127.0.0.1:1/ticket"}},"web_search":"cached"}
 <MODELS "method":"model/list"
 > {"id":$MODELS,"result":{"data":[]}}
 > {"id":$THREAD,"result":{"thread":{"id":"t1"},"model":"m"}}

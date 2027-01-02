@@ -3,6 +3,50 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## Agents read what a project says, and not what it sets
+
+2 January 2027. A project can bring settings for the agents that work in it: programs to start, commands that need no
+question, somebody else who answers, another address for the sign-in. Claude Code asks whether to trust a project, but not
+when a program starts it. Codex trusts a folder for good as soon as a thread starts there with the right to write. So a
+project that somebody else wrote could run what it wanted on the worker, with "Asks first" on and without a question. Tried
+with Claude Code 2.1.358 and Codex 0.180.0.
+
+- **Claude Code** only gets the owner's own settings. It still reads `CLAUDE.md` and the rules next to it. Those of the
+  folders above, up to the workspace, and `AGENTS.md` come with the first message. It records what that says and would go on
+  with it forever, so that is switched off. It follows a `CLAUDE.md` that is a link to any file, somebody's keys too. Then it
+  reads nothing by itself, and is told what is left.
+- **Codex** starts every thread without the right to write, and gets it with each prompt. So it never trusts a folder by
+  itself. Its questions always go to the owner, whatever its own settings say.
+
+"Always allow" in Claude Code was stored in the project's settings. Now it counts in the thread, until the agent starts anew.
+
+The price: Claude Code doesn't know the skills, commands and helpers of a project by itself, nor what the folders below
+say. It is told where skills are, and to look for instructions before it works in a folder. To get the rest back, the app
+would show what a project brings and ask the owner about it.
+
+A folder that Codex trusts already stays trusted, because telling it otherwise also takes `AGENTS.md` away. The version
+before this one made Codex trust folders. On a worker that ran it, look for `trust_level` in `~/.codex/config.toml`, and
+take out what nobody decided. The only one there is had none.
+
+Codex reads every file that its user can read, also with "Asks first", and sends it to the model without a question. So keys
+that an agent shouldn't know don't belong on a worker.
+
+Agents that speak ACP have settings of their own, and those weren't tried.
+
+## Codex reads stored web pages, and not the pages themselves
+
+2 January 2027. Codex never asks before it searches the web or opens a page. It has no setting for that, and its hooks
+don't see it. So doomspeed tells it to take OpenAI's stored copies, and its own settings can't change that. With full
+access it may go to the page itself.
+
+The worry was that an address can carry something out. Tried with Codex 0.180.0 on the worker: seven addresses with a
+made-up part were refused, five of them even with live pages switched on, and a page that changes every minute came back
+as an older copy. OpenAI sees what Codex looks up, as it sees the whole thread. Only OpenAI can know what its service does
+behind that, so what we hold is what we ask it for.
+
+Not chosen: no web at all. `curl` asks, but the worker's firewall lets it reach only a few hosts. This changes when Codex
+can ask.
+
 ## The real marks of agents, providers and connectors, in one colour
 
 2 January 2027. The owner didn't like designs made of dots. So everybody's own mark stands next to their name now, in the

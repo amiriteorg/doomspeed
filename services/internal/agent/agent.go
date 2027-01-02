@@ -107,8 +107,8 @@ func Custom(text string) (Definition, error) {
 // Installed says whether the program is here.
 func (d Definition) Installed() bool { _, err := exec.LookPath(d.command); return err == nil }
 
-// Open prepares a session. Nothing runs before Start. Toolbox is the address of an MCP server for this session, or nothing.
-func (d Definition) Open(dir, model, access, toolbox string, emit Emit) (Session, error) {
+// Open prepares a session in a folder of the workspace. Nothing runs before Start. Toolbox is the address of an MCP server for this session, or nothing.
+func (d Definition) Open(dir, root, model, access, toolbox string, emit Emit) (Session, error) {
 	path, err := exec.LookPath(d.command)
 	if err != nil {
 		return nil, errors.New(d.Name + " isn’t installed on this worker.")
@@ -116,7 +116,7 @@ func (d Definition) Open(dir, model, access, toolbox string, emit Emit) (Session
 	if path, err = filepath.Abs(path); err != nil {
 		return nil, err
 	}
-	l := Launch{Path: path, Args: d.args, Dir: dir, Env: Environment()}
+	l := Launch{Path: path, Args: d.args, Dir: dir, Root: root, Env: Environment()}
 	if toolbox != "" {
 		l.Env = direct(l.Env)
 	}
