@@ -58,9 +58,15 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 		// It trusts every project here. One could start programs, allow its own commands and change where the sign-in is sent.
 		// So only the owner's settings count, and the project is a second folder, from which just its words are read.
 		"--setting-sources", "user", "--add-dir", c.launch.Dir,
+		// It records what it is told at the start, and would go on with that when the thread is opened again. Asked anew, it
+		// says the same as long as nothing changed, so what the provider stored still counts.
+		"--system-prompt-snapshot", "off",
 	}
-	launch := c.launch
-	launch.Env = append(slices.Clip(launch.Env), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1")
+	launch, words, readsItself := c.launch, claudeWords(c.launch.Dir, c.launch.Root), "1"
+	if leadsAway(c.launch.Dir) {
+		readsItself = "0"
+	}
+	launch.Env = append(slices.Clip(launch.Env), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD="+readsItself)
 	if c.model != "" {
 		args = append(args, "--model", c.model)
 	}
@@ -86,27 +92,31 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 		return wire.Info{}, err
 	}
 	c.p = p
-	p.send(object{"type": "control_request", "request_id": "start", "request": object{"subtype": "initialize", "appendSystemPrompt": claudeWords(c.launch.Dir)}})
+	p.send(object{"type": "control_request", "request_id": "start", "request": object{"subtype": "initialize", "appendSystemPrompt": words}})
 	err = <-ready
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.info, err
 }
 
-// claudeWords is what a project says that Claude Code doesn't read from a second folder: what is in the folders above, and
-// AGENTS.md where there is no CLAUDE.md. The rest it has to look up.
-func claudeWords(dir string) string {
-	home, _ := os.UserHomeDir()
+// claudeWords is what a project says that Claude Code doesn't read from a second folder: what is in the folders above, up to
+// the workspace, and AGENTS.md where there is no CLAUDE.md. The rest it has to look up.
+func claudeWords(dir, workspace string) string {
 	words := ""
-	for folder := dir; folder != home && folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
+	for folder := dir; ; folder = filepath.Dir(folder) {
 		own := says(filepath.Join(folder, "CLAUDE.md")) + says(filepath.Join(folder, ".claude", "CLAUDE.md"))
+		readsItself := folder == dir && !leadsAway(dir)
 		switch {
-		case own == "", folder != dir && strings.Contains(own, "@AGENTS.md"):
+		// Claude Code would follow the name of another file, and here nobody does.
+		case own == "", !readsItself && strings.Contains(own, "AGENTS.md"):
 			own += says(filepath.Join(folder, "AGENTS.md"))
-		case folder == dir:
+		case readsItself:
 			own = ""
 		}
 		words = own + words
+		if folder == workspace || folder == filepath.Dir(folder) {
+			break
+		}
 	}
 	words += "Before you work in a folder below this one, read the CLAUDE.md or AGENTS.md in it, if there is one."
 	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills")); err == nil {
@@ -115,9 +125,20 @@ func claudeWords(dir string) string {
 	return words
 }
 
-// says is what stands in a file. A project can make it a link to somebody's keys, so a link only counts when it leads to
-// another file of this kind. Something huge isn't meant to be read, and would take the worker's memory.
-func says(path string) string {
+// leadsAway says whether Claude Code would read something else than what a project says. It follows these two wherever they
+// lead, without a question. It doesn't follow links among the rules, nor names of files outside the project.
+func leadsAway(dir string) bool {
+	return slices.ContainsFunc([]string{"CLAUDE.md", filepath.Join(".claude", "CLAUDE.md")}, func(name string) bool {
+		path := filepath.Join(dir, name)
+		_, err := os.Lstat(path)
+		return err == nil && meant(path) == ""
+	})
+}
+
+// meant is the file that a path leads to, if it is one to be read by agents. A project can make it a link to somebody's keys,
+// so a link only counts when it leads to another file of this kind. Something huge isn't meant to be read, and would take
+// the worker's memory.
+func meant(path string) string {
 	real, err := filepath.EvalSymlinks(path)
 	if name := filepath.Base(real); err != nil || name != "CLAUDE.md" && name != "AGENTS.md" {
 		return ""
@@ -125,7 +146,11 @@ func says(path string) string {
 	if info, err := os.Stat(real); err != nil || !info.Mode().IsRegular() || info.Size() > 256<<10 {
 		return ""
 	}
-	text, err := os.ReadFile(real)
+	return real
+}
+
+func says(path string) string {
+	text, err := os.ReadFile(meant(path))
 	if err != nil || len(text) == 0 {
 		return ""
 	}

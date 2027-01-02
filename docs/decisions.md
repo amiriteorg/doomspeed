@@ -12,7 +12,9 @@ project that somebody else wrote could run what it wanted on the worker, with "A
 with Claude Code 2.1.358 and Codex 0.180.0.
 
 - **Claude Code** only gets the owner's own settings. It still reads `CLAUDE.md` and the rules next to it. Those of the
-  folders above, and `AGENTS.md`, come with the first message.
+  folders above, up to the workspace, and `AGENTS.md` come with the first message. It records what that says and would go on
+  with it forever, so that is switched off. It follows a `CLAUDE.md` that is a link to any file, somebody's keys too. Then it
+  reads nothing by itself, and is told what is left.
 - **Codex** starts every thread without the right to write, and gets it with each prompt. So it never trusts a folder by
   itself. Its questions always go to the owner, whatever its own settings say.
 
@@ -25,6 +27,9 @@ would show what a project brings and ask the owner about it.
 A folder that Codex trusts already stays trusted, because telling it otherwise also takes `AGENTS.md` away. The version
 before this one made Codex trust folders. On a worker that ran it, look for `trust_level` in `~/.codex/config.toml`, and
 take out what nobody decided. The only one there is had none.
+
+Codex reads every file that its user can read, also with "Asks first", and sends it to the model without a question. So keys
+that an agent shouldn't know don't belong on a worker.
 
 Agents that speak ACP have settings of their own, and those weren't tried.
 

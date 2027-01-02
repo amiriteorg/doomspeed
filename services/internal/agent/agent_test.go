@@ -457,22 +457,28 @@ func TestClaudeFollowsNoSettingsOfAProject(t *testing.T) {
 		name, folder string
 		files        map[string]string
 		handed, not  []string // what comes with the first message, in this order, and what doesn't
+		itself       string   // whether Claude Code reads the project's own files, "1" if it isn't there
 	}{
-		{"nothing", ".", map[string]string{}, []string{below}, []string{skills, "says:"}},
-		{"AGENTS.md", ".", map[string]string{"AGENTS.md": "ONE"}, []string{"/AGENTS.md says:\n\nONE", below}, nil},
-		{"CLAUDE.md", ".", map[string]string{"CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}},
-		{"inner CLAUDE.md", ".", map[string]string{".claude/CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}},
+		{"nothing", ".", map[string]string{}, []string{below}, []string{skills, "says:"}, ""},
+		{"AGENTS.md", ".", map[string]string{"AGENTS.md": "ONE"}, []string{"/AGENTS.md says:\n\nONE", below}, nil, ""},
+		{"CLAUDE.md", ".", map[string]string{"CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}, ""},
+		{"inner CLAUDE.md", ".", map[string]string{".claude/CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}, ""},
 		{"the folders above", "a/b", map[string]string{"CLAUDE.md": "ONE", ".claude/CLAUDE.md": "TWO", "AGENTS.md": "NOT THIS", "a/AGENTS.md": "THREE", "a/b/AGENTS.md": "FOUR", "a/b/c/AGENTS.md": "NOT THIS"},
-			[]string{"/CLAUDE.md says:\n\nONE", "/.claude/CLAUDE.md says:\n\nTWO", "/a/AGENTS.md says:\n\nTHREE", "/a/b/AGENTS.md says:\n\nFOUR"}, []string{"NOT THIS"}},
-		{"one that names the other", "a", map[string]string{"CLAUDE.md": "@AGENTS.md", "AGENTS.md": "ONE"}, []string{"@AGENTS.md", "/AGENTS.md says:\n\nONE"}, nil},
-		{"skills", ".", map[string]string{".claude/skills/x/SKILL.md": "ONE"}, []string{skills}, []string{"ONE"}},
-		{"too much", ".", map[string]string{"AGENTS.md": strings.Repeat("x", 300<<10)}, []string{below}, []string{"xxx"}},
-		{"a link to the same", "a", map[string]string{"AGENTS.md": "ONE", "a/CLAUDE.md": "-> ../AGENTS.md", "CLAUDE.md": "-> AGENTS.md"}, []string{"/CLAUDE.md says:\n\nONE", below}, nil},
-		{"a link to something else", ".", map[string]string{"AGENTS.md": "-> secrets", "secrets": "ONE"}, []string{below}, []string{"ONE"}},
-		{"not a file", ".", map[string]string{"AGENTS.md/x": "ONE"}, []string{below}, []string{"ONE"}},
+			[]string{"/CLAUDE.md says:\n\nONE", "/.claude/CLAUDE.md says:\n\nTWO", "/a/AGENTS.md says:\n\nTHREE", "/a/b/AGENTS.md says:\n\nFOUR"}, []string{"NOT THIS"}, ""},
+		{"one that names the other", "a", map[string]string{"CLAUDE.md": "@AGENTS.md", "AGENTS.md": "ONE"}, []string{"@AGENTS.md", "/AGENTS.md says:\n\nONE"}, nil, ""},
+		{"one that names the other from inside", "a", map[string]string{".claude/CLAUDE.md": "@../AGENTS.md", "AGENTS.md": "ONE"}, []string{"@../AGENTS.md", "/AGENTS.md says:\n\nONE"}, nil, ""},
+		{"above the workspace", "a", map[string]string{"../AGENTS.md": "ONE", "AGENTS.md": "TWO"}, []string{"TWO"}, []string{"ONE"}, ""},
+		{"skills", ".", map[string]string{".claude/skills/x/SKILL.md": "ONE"}, []string{skills}, []string{"ONE"}, ""},
+		{"too much", ".", map[string]string{"AGENTS.md": strings.Repeat("x", 300<<10)}, []string{below}, []string{"xxx"}, ""},
+		{"a link to the same", "a", map[string]string{"AGENTS.md": "ONE", "a/CLAUDE.md": "-> ../AGENTS.md", "CLAUDE.md": "-> AGENTS.md"}, []string{"/CLAUDE.md says:\n\nONE", below}, nil, ""},
+		{"a link to something else", ".", map[string]string{"AGENTS.md": "-> secrets", "secrets": "ONE"}, []string{below}, []string{"ONE"}, ""},
+		{"not a file", ".", map[string]string{"AGENTS.md/x": "ONE"}, []string{below}, []string{"ONE"}, ""},
+		{"its own file leads to something else", ".", map[string]string{"CLAUDE.md": "-> secrets", "secrets": "ONE", "AGENTS.md": "TWO"}, []string{"TWO"}, []string{"ONE"}, "0"},
+		{"its inner file leads to something else", ".", map[string]string{".claude/CLAUDE.md": "-> ../secrets", "secrets": "ONE", "CLAUDE.md": "TWO"}, []string{"/CLAUDE.md says:\n\nTWO"}, []string{"ONE"}, "0"},
+		{"an empty one", ".", map[string]string{"CLAUDE.md": "", "AGENTS.md": "ONE"}, []string{"ONE"}, nil, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := filepath.Join(t.TempDir(), "workspace")
 			dir := filepath.Join(root, c.folder)
 			c.files[c.folder+"/.keep"] = ""
 			for name, text := range c.files {
@@ -488,10 +494,11 @@ func TestClaudeFollowsNoSettingsOfAProject(t *testing.T) {
 			out := t.TempDir()
 			s := &claude{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `cd "$0"; printf '%s ' "$@" >args; printf '%s' "$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" >variable
 				read -r line; printf '%s' "$line" >first
-				echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, out}, Dir: dir}, access: wire.AccessFull, emit: (&log{t: t}).emit}
+				echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, out}, Dir: dir, Root: root}, access: wire.AccessFull, emit: (&log{t: t}).emit}
 			start(t, s, "")
 			read := func(name string) string { data, _ := os.ReadFile(filepath.Join(out, name)); return string(data) }
-			if !strings.Contains(read("args"), "--setting-sources user --add-dir "+dir+" ") || read("variable") != "1" {
+			// Claude Code records what comes with the first message, and would go on with that when the thread is opened again.
+			if !strings.Contains(read("args"), "--setting-sources user --add-dir "+dir+" --system-prompt-snapshot off ") || read("variable") != first(c.itself, "1") {
 				t.Errorf("%s, %s", read("args"), read("variable"))
 			}
 			handed := js(t, read("first")).at("request", "appendSystemPrompt").str()

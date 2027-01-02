@@ -17,6 +17,7 @@ type Launch struct {
 	Path string
 	Args []string
 	Dir  string
+	Root string // the workspace that it is in
 	Env  []string
 }
 
