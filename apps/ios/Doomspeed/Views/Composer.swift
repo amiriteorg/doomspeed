@@ -19,7 +19,8 @@ struct Composer: View {
                         .id(request.id)
                         .glassEffect(.regular, in: .rect(cornerRadius: Theme.glass, style: .continuous))
                         .glassEffectID("request", in: glass)
-                } else if let problem = thread.agentProblem {
+                } else if let problem = thread.agentProblem, thread.hasWords, !thread.keepsInstant, thread.turns.last?.turn.status != .failed(problem) {
+                    // It is said once, and only while there are words for the agent.
                     AgentProblem(text: problem, thread: thread)
                 }
                 if !thread.queue.isEmpty { queue }

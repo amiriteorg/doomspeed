@@ -84,7 +84,13 @@ private struct Ending: View {
                 Label { Text(reason).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.bad) }
                     .font(.subheadline)
                     .textSelection(.enabled)
-                if isLast { again("Try again") }
+                if isLast {
+                    HStack {
+                        again("Try again")
+                        // Trying alone won't help an agent that nobody has signed in to.
+                        if reason == thread.agentProblem { Button("Open Settings") { app.sheet = .settings }.buttonStyle(.glass).font(.subheadline.weight(.semibold)) }
+                    }
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
