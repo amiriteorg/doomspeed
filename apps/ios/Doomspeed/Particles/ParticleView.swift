@@ -60,14 +60,14 @@ nonisolated final class ParticleRenderer: Sendable {
     }
 }
 
-/// An answer that is a picture, made of dots. A new one is there at once. When the question changes, the dots that stay
-/// move to their new places, so that the eye can follow what changed.
+/// An answer that is a picture, made of particles. A new one is there at once. When the question changes, those that stay move
+/// to their new places, so that the eye can follow what changed.
 struct ParticleField: UIViewRepresentable {
     var scene: Instant.Scene
     var isDark: Bool
     var reducesMotion = false
 
-    func makeUIView(context: Context) -> ParticleView { ParticleView(capacity: 12_000) }
+    func makeUIView(context: Context) -> ParticleView { ParticleView(capacity: 16_000) }
     func updateUIView(_ view: ParticleView, context: Context) { view.show(scene, isDark: isDark, reducesMotion: reducesMotion) }
 }
 
@@ -165,7 +165,7 @@ final class ParticleView: UIView {
     private func gather(from old: Instant.Scene?) {
         guard let scene, bounds.width > 20, bounds.height > 20 else { return }
         tick?.cancel()
-        let drawing = ParticleDrawing.make(scene, in: bounds.size, isDark: isDark, at: Date(), capacity: capacity)
+        let drawing = ParticleDrawing.make(scene, in: bounds.size, isDark: isDark, at: Date())
         fill(drawing.targets)
         frameState.backLimit = drawing.backLimit
         frameState.center = [Float(drawing.center.x), Float(drawing.center.y)]
@@ -179,7 +179,7 @@ final class ParticleView: UIView {
 
     private static func isSameKind(_ old: Instant.Scene, _ new: Instant.Scene) -> Bool {
         switch (old, new) {
-        case (.globe, .globe), (.clock, .clock), (.split, .split), (.surface, .surface), (.days, .days): true
+        case (.globe, .globe), (.clock, .clock), (.surface, .surface): true
         default: false
         }
     }
@@ -206,7 +206,7 @@ final class ParticleView: UIView {
     private func scheduleTick() {
         let work = DispatchWorkItem { [weak self] in
             guard let self, let scene else { return }
-            fill(ParticleDrawing.make(scene, in: bounds.size, isDark: isDark, at: Date(), capacity: capacity).targets)
+            fill(ParticleDrawing.make(scene, in: bounds.size, isDark: isDark, at: Date()).targets)
             wake()
             scheduleTick()
         }

@@ -5,14 +5,17 @@ something gets an entry here first.
 
 ## The real marks of agents, providers and connectors, in one colour
 
-2 January 2027. The owner didn't like our own dotted drawings. Now everybody's own mark stands next to their name, in the
-colour of the words.
+2 January 2027. The owner didn't like designs made of dots. So everybody's own mark stands next to their name now, in the
+colour of the words, instead of our small drawings. In local answers the map is solid and a plot is made of lines, an emoji
+is the system's own, and a bill or a number of days has no picture: it said nothing that the number doesn't.
 
 - **They are in the app.** Loading them would tell somebody else which services a person uses, and would be a wait.
 - **A server gets its mark by its address, never by its name.** Anybody can call theirs "GitHub".
-- **One colour.** Chartreuse stays the only light. In their own colours they were louder than the names.
-- **They only say who is meant**, as the makers' rules for their marks allow. None of them stands for doomspeed. A maker who
-  doesn't want that gets a letter instead: the folder goes, and the id goes to the letters in `rules_test.go`.
+- **One colour.** Chartreuse stays the only light. On a sheet with all of them in their own colours, the marks were louder
+  than the names.
+- **They only say who is meant.** None of them stands for doomspeed. Every maker has rules of their own for their mark, and
+  those weren't read one by one: that has to happen before the App Store. Whoever doesn't want it gets a letter instead: the
+  folder goes, and the id goes to the letters in `rules_test.go`.
 
 They come from [Lobe Icons](https://github.com/lobehub/lobe-icons) 1.107.0, [Simple Icons](https://simpleicons.org) 16.42.0
 and the [registry of agents](https://github.com/agentclientprotocol/registry). Apple's reader tore seven of them, because

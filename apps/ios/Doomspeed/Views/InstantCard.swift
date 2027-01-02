@@ -19,6 +19,7 @@ struct InstantCard: View {
             if instant.scene.hasPicture {
                 ParticleField(scene: instant.scene, isDark: isDark, reducesMotion: reducesMotion).frame(height: picture).padding(.bottom, instant.headline.isEmpty ? 0 : 8)
             }
+            if case .emoji(let emoji) = instant.scene { Text(emoji).font(.system(size: picture * 0.8)) }
             if !instant.headline.isEmpty { Text(instant.headline).font(.system(size: headline, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4) }
             if !instant.detail.isEmpty { Text(instant.detail).font(.subheadline).foregroundStyle(look.secondaryText) }
         }
@@ -42,6 +43,6 @@ struct InstantCard: View {
 }
 
 extension Instant.Scene {
-    /// A number is its own picture, and a colour fills the card.
-    var hasPicture: Bool { switch self { case .number, .color: false; default: true } }
+    /// A number is its own picture, and so is an emoji. A colour fills the card.
+    var hasPicture: Bool { switch self { case .globe, .clock, .surface: true; default: false } }
 }
