@@ -20,8 +20,8 @@ func TestVisible(t *testing.T) {
 	for text, want := range map[string]string{
 		"a\u200bb": "a⟨U+200B⟩b", `a\u200bb`: `a\u200bb`, "a⟨U+200B⟩b": "a⟨U+27E8⟩U+200B⟩b",
 		"exec(\u3164)": "exec(⟨U+3164⟩)", "a\u115fb": "a⟨U+115F⟩b", "x\u2800y": "x⟨U+2800⟩y", "x\u034fy": "x⟨U+034F⟩y", "rm\u200d -rf": "rm⟨U+200D⟩ -rf", "a\ufe0f": "a⟨U+FE0F⟩",
-		"é\u200dé": "é⟨U+200D⟩é", "👩\u200d\u200d🚀": "👩⟨U+200D⟩⟨U+200D⟩🚀", "❤\ufe0f\ufe0f": "❤\ufe0f⟨U+FE0F⟩", "\u200d": "⟨U+200D⟩",
-		"👩\u200d🚀 🏳\ufe0f\u200d🌈 1\ufe0f\u20e3 می\u200cخواهم क्\u200dष 葛\U000e0100": "👩\u200d🚀 🏳\ufe0f\u200d🌈 1\ufe0f\u20e3 می\u200cخواهم क्\u200dष 葛\U000e0100",
+		"é\u200dé": "é⟨U+200D⟩é", "文\u200d件": "文⟨U+200D⟩件", "文\ufe00 葛\U000e0100": "文⟨U+FE00⟩ 葛⟨U+E0100⟩", "か\ufe0f": "か⟨U+FE0F⟩", "👩\u200d\u200d🚀": "👩⟨U+200D⟩⟨U+200D⟩🚀", "❤\ufe0f\ufe0f": "❤\ufe0f⟨U+FE0F⟩", "\u200d": "⟨U+200D⟩",
+		"👩\u200d🚀 🏳\ufe0f\u200d🌈 1\ufe0f\u20e3 می\u200cخواهم क्\u200dष ℹ\ufe0f ©\ufe0f ↔\ufe0f 👍🏽 🤷🏽\u200d♂\ufe0f": "👩\u200d🚀 🏳\ufe0f\u200d🌈 1\ufe0f\u20e3 می\u200cخواهم क्\u200dष ℹ\ufe0f ©\ufe0f ↔\ufe0f 👍🏽 🤷🏽\u200d♂\ufe0f",
 	} {
 		if got := Visible(text); got != want {
 			t.Errorf("%+q: got %+q and not %+q", text, got, want)

@@ -111,6 +111,7 @@ import Testing
         #expect(subject("", "/a.txt", "/b.txt") == "/a.txt\n/b.txt")
         #expect(subject("And anything else in /c", "/a.txt") == "/a.txt\nAnd anything else in /c")
         #expect(subject("/a.txt", "/a.txt") == "/a.txt")
+        #expect(subject("And anything else in /app-backup", "/app") == "/app\nAnd anything else in /app-backup")
     }
 
     @Test func aCallThatWasCutOffDidNotSucceed() {

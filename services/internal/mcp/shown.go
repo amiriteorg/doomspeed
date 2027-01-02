@@ -40,22 +40,33 @@ func Visible(text string) string {
 	return out.String()
 }
 
+// joining are the scripts in which a joiner changes how the letters next to it look.
+var joining = []*unicode.RangeTable{
+	unicode.Arabic, unicode.Syriac, unicode.Mongolian, unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya,
+	unicode.Tamil, unicode.Telugu, unicode.Kannada, unicode.Malayalam, unicode.Sinhala, unicode.Khmer, unicode.Myanmar,
+}
+
 func isSeen(runes []rune, i int) bool {
-	// Emoji and some scripts need joiners and variation selectors. Letters as in this file don't.
-	joins := func(i int) bool {
-		return i >= 0 && i < len(runes) && runes[i] >= 0x600 && unicode.IsPrint(runes[i]) && !isBlank(runes[i])
+	at := func(i int) rune {
+		if i < 0 || i >= len(runes) {
+			return 0
+		}
+		return runes[i]
 	}
-	switch r := runes[i]; {
+	const asPicture, key = '\ufe0f', '\u20e3'
+	isPicture := func(r rune) bool {
+		return r >= 0x2000 && unicode.In(r, unicode.So, unicode.Sk, unicode.Sm) || r == 'ℹ' || r == '©' || r == '®'
+	}
+	r, before, after := runes[i], at(i-1), at(i+1)
+	switch {
 	case r == '\n' || r == '\t':
 		return true
 	case r == '\u200c' || r == '\u200d':
-		return joins(i-1) && joins(i+1)
+		return unicode.In(before, joining...) && unicode.In(after, joining...) || (isPicture(before) || before == asPicture) && isPicture(after) // 👩‍🚀
 	case unicode.Is(unicode.Variation_Selector, r):
-		isKey := i+1 < len(runes) && runes[i+1] == '\u20e3' // 1️⃣
-		return isKey || joins(i-1) && !unicode.Is(unicode.Variation_Selector, runes[i-1])
-	default:
-		return unicode.IsPrint(r) && !isBlank(r)
+		return r == asPicture && (isPicture(before) || after == key) || unicode.In(before, unicode.Mongolian) // ❤️ 1️⃣
 	}
+	return unicode.IsPrint(r) && !isBlank(r)
 }
 
 // isBlank is for characters that count as letters or symbols and have no picture all the same.

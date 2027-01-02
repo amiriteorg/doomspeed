@@ -3,7 +3,6 @@ package agent
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -301,7 +300,7 @@ func (c *codex) ask(id any, method string, params J) {
 		return
 	}
 	request := codexRequest{id, isTool}
-	if r.Subject == "" && len(r.Changes) == 0 {
+	if strings.TrimSpace(r.Subject) == "" && len(r.Changes) == 0 {
 		// Nobody can say yes to what can't be shown.
 		c.rpc.reply(id, request.answer("decline"))
 		c.emit(wire.Event{Kind: wire.Notice, Text: "Codex asked for something without saying what it is, so the answer was no."})
@@ -321,17 +320,20 @@ func (c *codex) ask(id any, method string, params J) {
 
 // place is where a command runs, when that isn't the folder of the thread. The same words do something else there.
 func (c *codex) place(params J) (place string) {
-	if folder := params.at("cwd").str(); folder != "" && !isSameFolder(folder, c.launch.Dir) {
+	folder, computer := params.at("cwd").str(), params.at("environmentId").str()
+	isHere := computer == "" || computer == "local"
+	if folder != "" && !(isHere && isSameFolder(folder, c.launch.Dir)) {
 		place = " in " + folder
 	}
-	if environment := params.at("environmentId").str(); environment != "" && environment != "local" {
-		place += " on " + environment
+	if !isHere {
+		place += " on " + computer
 	}
 	return place
 }
 
+// isSameFolder asks the disk. Behind a link, ".." leads somewhere else than it reads.
 func isSameFolder(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) {
+	if a == b {
 		return true
 	}
 	one, err := os.Stat(a)
@@ -398,7 +400,7 @@ func codexChanges(item J) (all []wire.Change) {
 		case "add":
 			c = diff(path, "", strings.TrimSuffix(text, "\n"))
 		case "delete":
-			c = diff(path, strings.TrimSuffix(text, "\n"), "")
+			c = diff(path+" (deleted)", strings.TrimSuffix(text, "\n"), "")
 		default:
 			c = unified(path, text)
 		}

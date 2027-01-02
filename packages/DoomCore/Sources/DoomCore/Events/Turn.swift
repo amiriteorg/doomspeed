@@ -86,7 +86,7 @@ public struct Turn: Sendable, Equatable, Codable, Identifiable {
                 // What was allowed from now on can be more than what was asked about, so the thread keeps saying what it was.
                 let covers = chosen?.role == .allowAlways ? chosen?.detail ?? "" : ""
                 let choice = [chosen?.label ?? option, covers].filter { !$0.isEmpty }.joined(separator: ": ")
-                let files = request.changes.map(\.path).filter { !request.subject.contains($0) }
+                let files = request.changes.map(\.path).filter { $0 != request.subject }
                 let subject = (files + [request.subject]).filter { !$0.isEmpty }.joined(separator: "\n")
                 parts.append(.decision(title: request.title, subject: subject, choice: choice, role: chosen?.role))
             }

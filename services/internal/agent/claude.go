@@ -276,7 +276,7 @@ func claudeRule(tool, content, command string) string {
 // claudeSaid is what the title, the subject and the changes of a question say already, or what makes no difference to what is
 // allowed. Anything else that a tool gets is shown as it is, and so is what a later version adds.
 var claudeSaid = map[string][]string{
-	"Bash":         {"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"},
+	"Bash":         {"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"}, // the last two are in the title
 	"Read":         {"file_path", "offset", "limit", "pages"},
 	"Edit":         {"file_path", "old_string", "new_string", "replace_all"},
 	"MultiEdit":    {"file_path", "edits"},
@@ -297,15 +297,17 @@ func claudeAsked(name string, input J, t wire.Tool) (title, subject string) {
 	title, subject = requestTitle(t.Kind, name), t.Title
 	isEverywhere := func(j J) bool { return j.at("replace_all").bool() }
 	switch {
-	case name == "Bash" && input.at("dangerouslyDisableSandbox").bool():
-		title = "Run this command outside its sandbox?"
+	case name == "Bash":
+		title = "Run this command" + map[[2]bool]string{
+			{true, false}: " in the background", {false, true}: " outside its sandbox", {true, true}: " in the background, outside its sandbox",
+		}[[2]bool{input.at("run_in_background").bool(), input.at("dangerouslyDisableSandbox").bool()}] + "?"
 	case name == "NotebookEdit":
 		title = first(map[string]string{"delete": "Delete this cell?", "insert": "Add this cell?"}[input.at("edit_mode").str()], "Change this cell?")
 	case t.Kind == "edit" && (isEverywhere(input) || slices.ContainsFunc(input.at("edits").list(), isEverywhere)):
 		subject = "Everywhere in " + subject
 	case t.Kind == "search" && first(input.at("path").str(), subject) != subject:
 		subject += "\nin " + input.at("path").str()
-	case t.Kind == "agent":
+	case t.Kind == "agent" || name == "WebFetch":
 		subject = strings.TrimSpace(subject + "\n" + input.at("prompt").str())
 	}
 	said, isKnown := claudeSaid[name]
