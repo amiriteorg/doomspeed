@@ -9,7 +9,7 @@ struct ChatView: View {
         ThreadView(thread: thread)
             .id(thread.id)
             // The ground of an empty thread. It is gone with the first letter.
-            .background { if thread.isEmpty, thread.draft.isEmpty { Image(decorative: "Engraving").resizable().scaledToFit().padding(.horizontal, 10) } }
+            .background { if thread.isEmpty, !thread.hasDraft { Image(decorative: "Engraving").resizable().scaledToFit().padding(.horizontal, 10) } }
             .safeAreaBar(edge: .top, spacing: 0) { TopBar(thread: thread) }
             .safeAreaBar(edge: .bottom, spacing: 0) { Composer(thread: thread) }
             .background { Theme.paper.ignoresSafeArea() }
@@ -194,6 +194,7 @@ private struct TopBar: View {
             }
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 5)
         .frame(minHeight: 44)
         .contentShape(.capsule)
     }

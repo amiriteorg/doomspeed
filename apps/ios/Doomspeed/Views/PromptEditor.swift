@@ -2,12 +2,13 @@ import DoomCore
 import SwiftUI
 import UIKit
 
-/// A text view that grows with its text, marks the words that were understood.
+/// A text view that grows with its text and marks the words that were understood. What is typed goes straight to the thread: SwiftUI
+/// only has something to do when the field gets another line, or when a draft comes from somewhere else.
 struct PromptEditor: UIViewRepresentable {
-    @Binding var text: String
+    let thread: ThreadModel
+    /// When this changes, the thread has a draft that isn't in the field yet.
+    let given: Int
     @Binding var isFocused: Bool
-    /// UTF-16 ranges to keep dark. Nil leaves all the text alone.
-    var understood: [Range<Int>]?
     /// The first words of a thread stand on the empty screen as large as they will in the thread.
     var isLarge = false
     /// Return on a keyboard with real keys. The one on the screen starts a new line.
@@ -46,12 +47,12 @@ struct PromptEditor: UIViewRepresentable {
             view.font = .preferredFont(forTextStyle: style)
             view.invalidateIntrinsicContentSize()
         }
-        // Text that an input method is still composing isn't replaced under it.
-        if view.text != text, view.markedTextRange == nil {
-            view.text = text
+        // The thread has everything that was typed, so this is never what somebody is writing right now.
+        if view.text != thread.draft {
+            view.text = thread.draft
             view.selectedRange = NSRange(location: view.text.utf16.count, length: 0)
+            coordinator.colour(view)
         }
-        coordinator.colour(view)
         guard isFocused != view.isFirstResponder else { return }
         DispatchQueue.main.async {
             // A tap can have changed it since. Then the keyboard would leave right after it came.
@@ -65,7 +66,11 @@ struct PromptEditor: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PromptTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0, width.isFinite else { return nil }
-        return CGSize(width: width, height: min(ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height), limit))
+        return CGSize(width: width, height: height(of: view, width: width))
+    }
+
+    private func height(of view: PromptTextView, width: CGFloat) -> CGFloat {
+        min(ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height), limit)
     }
 
     @MainActor
@@ -81,7 +86,9 @@ struct PromptEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
-            if view.markedTextRange == nil { parent.text = view.text }
+            parent.thread.type(view.text)
+            colour(view)
+            guard let view = view as? PromptTextView, parent.height(of: view, width: view.bounds.width) != view.bounds.height else { return }
             view.invalidateIntrinsicContentSize()
         }
 
@@ -90,8 +97,9 @@ struct PromptEditor: UIViewRepresentable {
         func textViewDidBeginEditing(_ view: UITextView) { if !parent.isFocused { parent.isFocused = true } }
         func textViewDidEndEditing(_ view: UITextView) { if parent.isFocused { parent.isFocused = false } }
 
+        /// The words that were understood stay dark.
         func colour(_ view: UITextView) {
-            let understood = parent.understood
+            let understood = parent.thread.reading?.understood
             guard understood != nil || coloured != nil, view.markedTextRange == nil else { return }
             coloured = understood
             let storage = view.textStorage

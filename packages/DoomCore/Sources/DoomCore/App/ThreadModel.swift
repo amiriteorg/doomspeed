@@ -55,7 +55,22 @@ public final class ThreadModel: Identifiable {
 
     /// The question being typed. It keeps this id when it is sent, so its card stays where it is.
     public private(set) var draftID = ThreadInfo.newID()
-    public var draft = "" { didSet { if draft != oldValue { draftChanged() } } }
+    public var draft: String {
+        get { written }
+        set {
+            guard newValue != written else { return }
+            given += 1
+            type(newValue)
+        }
+    }
+    /// Not observed: a view that looked at it would be laid out again for every key, with everything around it. These say what
+    /// a view needs to know.
+    @ObservationIgnored private var written = ""
+    public private(set) var hasDraft = false
+    /// Whether there is something to send.
+    public private(set) var hasWords = false
+    /// Counts the drafts that didn't come from the field. It has to show those, and what is typed is already on it.
+    public private(set) var given = 0
     public private(set) var reading: Reading?
 
     /// The truth. What is above is a copy of what changed in it.
@@ -100,7 +115,8 @@ public final class ThreadModel: Identifiable {
         hasEarlier = offset > 0
         turns = thread.turns.map(TurnModel.init)
         publish()
-        draft = info.draft
+        written = info.draft
+        (hasDraft, hasWords) = (!draft.isEmpty, !draft.allSatisfy(\.isWhitespace))
         queue = info.queue ?? []
         reading = draft.isEmpty ? nil : workspace.engine.read(draft)
         // Whether an agent has worked here decides what may be changed, and it can be long ago.
@@ -124,7 +140,11 @@ public final class ThreadModel: Identifiable {
 
     // MARK: Typing
 
-    private func draftChanged() {
+    /// What the person types into the field.
+    public func type(_ text: String) {
+        written = text
+        if hasDraft == draft.isEmpty { hasDraft.toggle() }
+        if hasWords == draft.allSatisfy(\.isWhitespace) { hasWords.toggle() }
         workspace.measurements.measure(.instant) {
             let new = workspace.engine.read(draft)
             if new != reading { reading = new }
