@@ -127,6 +127,8 @@ BUGS = [
      "				if o.ID == option {", "				if o.ID == option || len(option) > 0 {", GO),
     ("approvals: always allowing one command allows everything", "services/internal/agent/claude.go",
      'if where == "" || len(what) == 0 {', 'if where == "" {', GO),
+    ("approvals: Codex's own settings let it open web pages without asking", "services/internal/agent/codex.go",
+     'config := object{"web_search": "cached"}', 'config := object{}', GO),
     ("approvals: Codex's question about a tool is refused without asking", "services/internal/agent/codex.go",
      '.str() != "mcp_tool_call"', '.str() != "tool"', GO),
     ("tools: one that changes something is used without asking", "services/internal/coordinator/tools.go",

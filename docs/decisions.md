@@ -3,6 +3,20 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## Codex reads stored web pages, and not the pages themselves
+
+2 January 2027. Codex never asks before it searches the web or opens a page. It has no setting for that, and its hooks
+don't see it. So doomspeed tells it to take OpenAI's stored copies, and its own settings can't change that. With full
+access it may go to the page itself.
+
+The worry was that an address can carry something out. Tried with Codex 0.180.0 on the worker: seven addresses with a
+made-up part were refused, five of them even with live pages switched on, and a page that changes every minute came back
+as an older copy. OpenAI sees what Codex looks up, as it sees the whole thread. Only OpenAI can know what its service does
+behind that, so what we hold is what we ask it for.
+
+Not chosen: no web at all. `curl` asks, but the worker's firewall lets it reach only a few hosts. This changes when Codex
+can ask.
+
 ## The real marks of agents, providers and connectors, in one colour
 
 2 January 2027. The owner didn't like designs made of dots. So everybody's own mark stands next to their name now, in the

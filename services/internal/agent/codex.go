@@ -86,12 +86,15 @@ func (c *codex) Start(resume string) (wire.Info, error) {
 		models <- out
 	}()
 	approval, sandbox, _ := codexPolicy(c.access)
-	params := object{"cwd": c.launch.Dir, "approvalPolicy": approval, "sandbox": sandbox}
+	// Codex never asks before it reads a web page. So it gets OpenAI's stored copy, whatever its own settings say. With full
+	// access it turns to the page itself, and back again when somebody takes that away.
+	config := object{"web_search": "cached"}
+	if c.toolbox != "" {
+		config["mcp_servers"] = object{server: object{"url": c.toolbox, "tool_timeout_sec": patience / 1000, "default_tools_approval_mode": "approve"}}
+	}
+	params := object{"cwd": c.launch.Dir, "approvalPolicy": approval, "sandbox": sandbox, "config": config}
 	if c.model != "" {
 		params["model"] = c.model
-	}
-	if c.toolbox != "" {
-		params["config"] = object{"mcp_servers": object{server: object{"url": c.toolbox, "tool_timeout_sec": patience / 1000, "default_tools_approval_mode": "approve"}}}
 	}
 	method := "thread/start"
 	if resume != "" {

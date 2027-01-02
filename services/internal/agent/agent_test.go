@@ -418,6 +418,30 @@ func TestReadingAccounts(t *testing.T) {
 	}
 }
 
+// Codex opens web pages without a question. Unless we say otherwise, its own settings decide whether that is a stored copy or
+// the page itself.
+func TestCodexOpensNoPageUnasked(t *testing.T) {
+	for _, c := range []struct{ name, resume, toolbox string }{{"new", "", ""}, {"new, with tools", "", "http://127.0.0.1:1/ticket"}, {"resumed", "t1", ""}, {"resumed, with tools", "t1", "http://127.0.0.1:1/ticket"}} {
+		t.Run(c.name, func(t *testing.T) {
+			s := &codex{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `while read -r line; do case "$line" in
+				*'"initialize"'*) echo '{"id":1,"result":{}}';;
+				*'"thread/'*) printf '%s' "$line" >asked; exit 1;;
+			esac; done`, "sh"}, Dir: t.TempDir()}, toolbox: c.toolbox, access: wire.AccessAsk, emit: (&log{t: t}).emit}
+			t.Cleanup(s.Close)
+			if _, err := s.Start(c.resume); err == nil {
+				t.Fatal("started without an answer")
+			}
+			asked, err := os.ReadFile(filepath.Join(s.launch.Dir, "asked"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := js(t, string(asked)).at("params", "config")
+			equal(t, "web pages", config.at("web_search").str(), "cached")
+			equal(t, "our tools", config.at("mcp_servers", server, "url").str(), c.toolbox)
+		})
+	}
+}
+
 // Each kind of agent is told in its own way where its tools are, and not to ask about them itself.
 func TestAgentsFindTheirTools(t *testing.T) {
 	const address = "http://127.0.0.1:1/ticket"

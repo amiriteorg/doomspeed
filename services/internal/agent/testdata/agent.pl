@@ -16,7 +16,9 @@ while (my $step = <$script>) {
         # Requests that don't depend on each other may arrive in either order.
         for my $i (0 .. $#unread) { if (index($unread[$i], $text) >= 0) { $found = splice(@unread, $i, 1); last } }
         while (!defined $found) {
-            my $line = <STDIN>;
+            # Without an end, a line that never comes stops a test for ten minutes, and nobody learns which one it was.
+            local $SIG{ALRM} = sub { print STDERR "never received: $text"; exit 9 };
+            alarm 15; my $line = <STDIN>; alarm 0;
             if (!defined $line) { print STDERR "never received: $text"; exit 9 }
             if (index($line, $text) >= 0) { $found = $line } else { push @unread, $line }
         }
