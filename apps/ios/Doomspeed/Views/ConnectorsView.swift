@@ -14,7 +14,7 @@ struct ConnectorsView: View {
             if vault.locked == true { LockedVault(host: host) } else {
                 if !vault.connectors.isEmpty {
                     Section { ForEach(vault.connectors) { connector in
-                        NavigationLink { ConnectorView(host: host, name: connector.name) } label: { ListRow(glyph: connector.name, name: connector.title, detail: connector.summary, isBad: connector.isOn && connector.state != .ready) }
+                        NavigationLink { ConnectorView(host: host, name: connector.name) } label: { ListRow(glyph: connector.known?.id ?? "mcp", name: connector.title, detail: connector.summary, isBad: connector.isOn && connector.state != .ready) }
                     } }
                     .listRowBackground(Theme.sheet)
                 }

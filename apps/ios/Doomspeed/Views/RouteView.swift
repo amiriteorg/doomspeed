@@ -32,12 +32,12 @@ struct RouteView: View {
             ForEach(connections.providers) { provider in
                 let all = connections.models[provider.id] ?? [], found = all.filter { matches($0.name) || matches($0.id) || matches(provider.name) }
                 if !found.isEmpty {
-                    Section(provider.name) {
+                    Section {
                         ForEach(found.prefix(query.isEmpty ? 5 : 40)) { ModelRow(provider: provider, model: $0) { dismiss() } }
                         if query.isEmpty, all.count > 5 {
                             NavigationLink("All \(all.count) models") { ModelList(provider: provider, models: all, leave: { dismiss() }) }
                         }
-                    }
+                    } header: { HStack(spacing: 8) { Glyph(id: provider.id, name: provider.name, size: 16); Text(provider.name) } }
                 }
             }
             .listRowBackground(Theme.sheet)

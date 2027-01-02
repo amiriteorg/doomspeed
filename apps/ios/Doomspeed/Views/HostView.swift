@@ -153,7 +153,7 @@ private struct AgentAccountView: View {
                             dismiss()
                         }
                     } else {
-                        WorkButton(title: "Sign in to \(agent.name)", isMain: true) {
+                        WorkButton(title: "Sign in to \(agent.name)", glyph: agent.id, isMain: true) {
                             guard let client = app.connections.client(for: host) else { throw Problem("Pair with this host again.") }
                             signIn = try await client.signIn(to: agent.id, on: worker.name)
                         }

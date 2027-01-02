@@ -90,6 +90,8 @@ word or a tap.
   on black when the phone is dark. It is the owner's own vector, point for point: only its size and place in the icon are
   ours. It sits below the middle, because its weight is at its top: with equal margins it looked too high. Sharp cuts,
   shorter feathers and feathers of one length were tried and turned down.
+- 2 January 2027: agents, providers and connectors have their real marks, in one colour (`docs/decisions.md`). Our own drawings
+  made of dots were turned down.
 - 31 December 2026: the domain is doomspeed.app, so the bundle identifier is `app.doomspeed`.
 - 31 December 2026: people sign in with the accounts they have (Claude, Google, ChatGPT and more) and with keys of API
   providers. `docs/accounts.md` says which way each provider allows.

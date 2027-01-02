@@ -17,5 +17,6 @@ What follows from this:
 - Workers run the agents' programs as their makers publish them. doomspeed installs none and changes none.
 - A sign-in on a worker passes through doomspeed like through a terminal: a link and a code to the phone, a code back. It
   is kept in memory while it lasts and never logged or written down.
-- The app says "Sign in to Claude Code", not "Sign in with Claude", and doesn't use the providers' logos as its own.
+- The app says "Sign in to Claude Code", not "Sign in with Claude", and doesn't use the providers' logos as its own. A
+  mark stands next to the name of whom it belongs to, and nowhere else.
 - Before doomspeed is sold, or runs agents for other people, OpenAI's and Anthropic's rules for commercial use apply.

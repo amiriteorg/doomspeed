@@ -145,7 +145,7 @@ private struct ThreadsView: View {
             dismiss()
         } label: {
             HStack(spacing: 12) {
-                Glyph(id: info.route?.glyph ?? "", name: info.route.map { app.workspace.label(of: $0).name } ?? "D", size: 18).foregroundStyle(.secondary)
+                Glyph(id: info.route?.glyph ?? "", name: info.route.map { app.workspace.label(of: $0).name } ?? "D").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(info.title.isEmpty ? "New thread" : info.title).lineLimit(type.isAccessibilitySize ? 3 : 1).fontWeight(info.id == app.workspace.current.id ? .semibold : .regular)
                     Text(excerpt.isEmpty ? subtitle(info) : excerpt).font(.footnote).foregroundStyle(.secondary).lineLimit(excerpt.isEmpty ? 1 : 2)

@@ -164,8 +164,10 @@ Mac. The app has no buttons for them.
 
 ## Thanks
 
-Cities and coastlines are from [Natural Earth](https://www.naturalearthdata.com), which is in the public domain. doomspeed
-isn't affiliated with the makers of any model or agent.
+Cities and coastlines are from [Natural Earth](https://www.naturalearthdata.com), which is in the public domain. The marks
+come from [Lobe Icons](https://github.com/lobehub/lobe-icons) ([MIT](docs/licences/lobe-icons.txt)),
+[Simple Icons](https://simpleicons.org) (CC0) and the [registry of agents](https://github.com/agentclientprotocol/registry)
+(Apache 2.0). They belong to the makers of the agents, models and connectors. doomspeed isn't affiliated with any of them.
 
 ## Licence
 

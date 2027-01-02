@@ -79,57 +79,25 @@ struct CardStyle: Equatable {
     var secondaryText: Color { text.opacity(background.prefersDarkText ? 0.66 : 0.76) }
 }
 
-/// Every agent and provider gets a small picture made of dots. They are our own drawings, not anybody's logo.
+/// Whose something is: the mark of an agent, a provider or a connector, in the colour of the words next to it. Whoever has none
+/// here gets a letter.
 struct Glyph: View {
     let id: String
     let name: String
     @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
-    var size: CGFloat = 18
+    var size: CGFloat = 22
+
+    private static let others = ["chatgpt": "openai", "gemini": "google", "vibe": "mistral"]
 
     var body: some View {
-        let rows = Self.rows(id: id, name: name)
-        Canvas { context, canvas in
-            let cells = CGFloat(max(rows.count, rows.first?.count ?? 1)), cell = canvas.width / cells
-            let inset = CGPoint(x: (cells - CGFloat(rows[0].count)) / 2, y: (cells - CGFloat(rows.count)) / 2)
-            var path = Path()
-            for (y, row) in rows.enumerated() {
-                for (x, mark) in row.enumerated() where mark == "#" {
-                    path.addEllipse(in: CGRect(x: (CGFloat(x) + inset.x) * cell, y: (CGFloat(y) + inset.y) * cell, width: cell * 0.86, height: cell * 0.86))
-                }
+        let mark = "Marks/\(Self.others[id] ?? id)"
+        Group {
+            if UIImage(named: mark) != nil { Image(mark).resizable().scaledToFit() } else {
+                // As a text, a list would begin its line under it, and VoiceOver would read it.
+                Canvas { $0.draw(Text(name.prefix(1).uppercased()).font(.system(size: size * unit * 0.8, weight: .semibold)), at: CGPoint(x: $1.width / 2, y: $1.height / 2)) }
             }
-            context.fill(path, with: .foreground)
         }
         .frame(width: size * unit, height: size * unit)
         .accessibilityHidden(true)
     }
-
-    private static func rows(id: String, name: String) -> [String] {
-        if let drawn = drawings[id] { return drawn }
-        let letter = name.uppercased().first { letters[$0] != nil } ?? "A"
-        return letters[letter]!.split(separator: " ").map { String($0).replacingOccurrences(of: "1", with: "#") }
-    }
-
-    private static let drawings: [String: [String]] = [
-        "claude": ["#.....#", ".#...#.", "..#.#..", "...#...", "..#.#..", ".#...#.", "#.....#"],
-        "codex": ["#......", ".#.....", "..#....", ".#.....", "#......", ".......", "...####"],
-        "opencode": ["#######", "#.....#", "#.###.#", "#.###.#", "#.###.#", "#.....#", "#######"],
-        "cursor": ["#......", "###....", "#####..", "#######", ".####..", "..##...", "...#..."],
-        "antigravity": ["...#...", "..###..", ".#####.", "...#...", ".......", "#######", "......."],
-        "copilot": [".#####.", "#######", "#..#..#", "#..#..#", "###.###", ".#####.", "..#.#.."],
-        "pi": ["#######", ".#...#.", ".#...#.", ".#...#.", ".#...#.", ".#...#.", "##...##"],
-        "hermes": ["......#", "....###", "..#####", "######.", "..####.", "....##.", "......."],
-        "goose": ["..##...", ".####..", "###.#..", "....##.", "..####.", ".######", "..####."],
-    ]
-
-    private static let letters: [Character: String] = [
-        "A": "01110 10001 11111 10001 10001", "B": "11110 10001 11110 10001 11110", "C": "01111 10000 10000 10000 01111",
-        "D": "11110 10001 10001 10001 11110", "E": "11111 10000 11110 10000 11111", "F": "11111 10000 11110 10000 10000",
-        "G": "01111 10000 10011 10001 01111", "H": "10001 10001 11111 10001 10001", "I": "11111 00100 00100 00100 11111",
-        "J": "00111 00001 00001 10001 01110", "K": "10001 10010 11100 10010 10001", "L": "10000 10000 10000 10000 11111",
-        "M": "10001 11011 10101 10001 10001", "N": "10001 11001 10101 10011 10001", "O": "01110 10001 10001 10001 01110",
-        "P": "11110 10001 11110 10000 10000", "Q": "01110 10001 10101 10010 01101", "R": "11110 10001 11110 10010 10001",
-        "S": "01111 10000 01110 00001 11110", "T": "11111 00100 00100 00100 00100", "U": "10001 10001 10001 10001 01110",
-        "V": "10001 10001 10001 01010 00100", "W": "10001 10001 10101 11011 10001", "X": "10001 01010 00100 01010 10001",
-        "Y": "10001 01010 00100 00100 00100", "Z": "11111 00010 00100 01000 11111",
-    ]
 }

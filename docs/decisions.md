@@ -3,6 +3,22 @@
 What was chosen, why, and what would change it. The newest is on top. A new dependency, service, protocol or place to run
 something gets an entry here first.
 
+## The real marks of agents, providers and connectors, in one colour
+
+2 January 2027. The owner didn't like our own dotted drawings. Now everybody's own mark stands next to their name, in the
+colour of the words.
+
+- **They are in the app.** Loading them would tell somebody else which services a person uses, and would be a wait.
+- **A server gets its mark by its address, never by its name.** Anybody can call theirs "GitHub".
+- **One colour.** Chartreuse stays the only light. In their own colours they were louder than the names.
+- **They only say who is meant**, as the makers' rules for their marks allow. None of them stands for doomspeed. A maker who
+  doesn't want that gets a letter instead: the folder goes, and the id goes to the letters in `rules_test.go`.
+
+They come from [Lobe Icons](https://github.com/lobehub/lobe-icons) 1.107.0, [Simple Icons](https://simpleicons.org) 16.42.0
+and the [registry of agents](https://github.com/agentclientprotocol/registry). Apple's reader tore seven of them, because
+their paths leave out the spaces between numbers. So the numbers stand apart now, and a check holds that. Each of the 51 was
+then compared with how Chrome draws it.
+
 ## Agents push branches, and only the owner changes `main`
 
 1 January 2027. The worker has a deploy key that can write to this one repository. A rule on GitHub keeps it away from

@@ -5,7 +5,7 @@ struct ChatGPTButton: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        WorkButton(title: "Continue with ChatGPT", isMain: true) {
+        WorkButton(title: "Continue with ChatGPT", glyph: Provider.chatGPT.id, isMain: true) {
             let connections = app.connections, chatGPT = connections.chatGPT
             try await BrowserSignIn.run(path: ChatGPT.callbackPath, host: "127.0.0.1") { callback in
                 let attempt = try await chatGPT.begin(callback: callback)
@@ -39,11 +39,11 @@ struct ProviderList: View {
     var body: some View {
         let connections = app.connections, known = connections.providers
         List {
+            // Before there is anything, the page before this one has it.
+            if !known.isEmpty, connections.provider(Provider.chatGPT.id) == nil { Section { ChatGPTButton() } }
             Section {
-                // Before there is anything, the page before this one has it.
-                if !known.isEmpty, connections.provider(Provider.chatGPT.id) == nil { ChatGPTButton() }
                 if connections.provider(Provider.openRouter.id) == nil {
-                    WorkButton(title: "Continue with OpenRouter") {
+                    WorkButton(title: "Continue with OpenRouter", glyph: Provider.openRouter.id) {
                         let key = try await BrowserSignIn.run(path: "/openrouter", host: "localhost") { callback in
                             let attempt = OpenRouter.begin(callback: callback)
                             return (attempt.page, { try await OpenRouter.finish(attempt, with: $0) })
@@ -81,9 +81,8 @@ struct KeyView: View {
             .listRowBackground(Theme.sheet)
             Section {
                 WorkButton(title: isKnown ? "Replace key" : "Connect", isMain: true) { try await app.connections.add(provider, key: key); if !app.connected(provider) { dismiss() } }.disabled(key.isEmpty && !provider.isCustom)
-                if isKnown { WorkButton(title: "Remove \(provider.name)") { try await app.connections.remove(provider); dismiss() } }
             }
-            .listRowBackground(Theme.sheet)
+            if isKnown { Section { WorkButton(title: "Remove \(provider.name)") { try await app.connections.remove(provider); dismiss() } }.listRowBackground(Theme.sheet) }
         }
         .page(provider.name)
     }
