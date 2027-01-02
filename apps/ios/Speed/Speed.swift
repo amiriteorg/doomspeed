@@ -133,20 +133,26 @@ enum Speed {
         for place in ["new", "long"] {
             if place == "new" { app.workspace.startNew() } else { app.workspace.select(place) }
             await wait(1.2)
-            var opens: [String: [Double]] = [:], filled = opens, closes = opens
+            var opens: [String: [Double]] = [:], filled = opens, closes = opens, keys = opens
             let all: KeyValuePairs = ["threads": AppModel.Sheet.threads, "models": .route, "settings": .settings]
             for _ in 0..<8 { for (name, sheet) in all {
                 let open = await moved { app.sheet = sheet }
-                opens[name, default: []].append(open.halfway)
+                // One that doesn't open at all would otherwise count as a very fast one.
+                opens[name, default: []].append(open.filled.isFinite ? open.halfway : .infinity)
                 filled[name, default: []].append(open.filled)
                 await wait(0.1)
-                await closes[name, default: []].append(moved { app.sheet = nil }.halfway)
+                var back = 0.0, began = CACurrentMediaTime()
+                let watch = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: nil) { _ in back = CACurrentMediaTime() }
+                await closes[name, default: []].append(moved { began = CACurrentMediaTime(); app.sheet = nil }.halfway)
+                NotificationCenter.default.removeObserver(watch)
+                if back > 0 { keys[name, default: []].append((back - began) * 1000) }
                 await wait(0.3)
             } }
             for (name, _) in all {
                 say("\(name) over \(place) thread, halfway open", opens[name]!)
                 say("\(name) over \(place) thread, rows are there", filled[name]!)
                 say("\(name) over \(place) thread, halfway closed", closes[name]!)
+                if let back = keys[name] { say("\(name) over \(place) thread, keyboard is back", back) }
             }
         }
     }

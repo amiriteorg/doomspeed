@@ -31,6 +31,9 @@ The last full run, on 2 January 2027 on an iPhone 18 Pro Max, at p95 and in both
 a local answer 21 to 26, opening a thread 24 (short) to 63 (long table), and no scrolling picture more than one late. A sheet
 was halfway after 141 to 159 ms, but the list of threads over a new thread took 168 in one round, and the goal is 160.
 
+Of the 13 ms from a key to the screen our own work is 5. It was 8 to 9 until each key stopped being announced to SwiftUI. The
+rest is the wait for the next picture, so the whole got hardly shorter (the same iPhone, 2 January 2027, two rounds in turn).
+
 When others use this Mac, the clock says little: one and the same version took 30 to 520 ms to send a prompt. Compare the
 main thread's processor time instead (`CLOCK_THREAD_CPUTIME_ID`), which was 17 to 19 ms each time.
 
@@ -46,6 +49,13 @@ is needed: with `onAppear` alone nothing changed. Look at halfway and not at the
 fills the sheet. Tried and refuted with it: making the sheet before the tap (it began after 88 to 98 ms, even when it was only
 shown again), and bringing the keyboard back one picture after a sheet closes (no difference: over a new thread the sheet
 begins to leave after about 100 ms, without a keyboard after 62).
+
+Over a new thread a closing sheet and the keyboard that comes back pull against each other. Either the sheet is halfway after
+190 to 215 ms and the keyboard is there after 465, or 160 and 600; iOS does now one and now the other. Sending the keyboard
+away before the sheet comes gives the second one each time, and bringing it back 100 ms late takes 185 and 690. The first one
+is best, because what comes next is typing, so nothing was changed (iPhone 18 Pro Max, 2 January 2027, two rounds in turn).
+One version looked 20 to 50 ms faster at everything, and every second sheet didn't open at all: a number that gets better on
+all sides needs a look at single values first.
 
 Words of an answer are shown together 120 times in a second, not 60. With a model that sends about 1,000 tokens in a second,
 a word was there after 27 to 30 ms at p95 instead of 34 to 36, and no more pictures came late. With an ordinary model nothing
