@@ -24,6 +24,7 @@ var rules = []rule{
 	{"a dependency needs a measurement and a decision first (design-principles)", `(Package\.swift|project\.yml)$`, ``, `url:\s*"?(https?|git)`},
 	{"the app is native", `\.swift$`, ``, `(?m)^\s*(@preconcurrency\s+)?import (WebKit|JavaScriptCore)\b`},
 	{"colours live in Theme.swift", `^apps/.*\.swift$`, `/Theme\.swift$`, `(Color|UIColor|CGColor)\((hex|red|white|hue|\.sRGB|0x)|#[0-9A-Fa-f]{6}"`},
+	{"SwiftUI asks for a colour on the thread where it animates, and a closure that is tied to the main one ends the app there", `^apps/.*\.swift$`, ``, `\bUIColor\s*(\(dynamicProvider:\s*)?\{\s*[^@\s]`},
 	{"a lazy stack guesses how high things are, and opens a thread where nothing is (docs/decisions.md)", `^apps/.*\.swift$`, ``, `\bLazy[VH](Stack|Grid)\b`},
 	{"iOS moves a sheet only when what is in it is made, so it starts empty (empirical-research)", `^apps/.*\.swift$`, ``, `struct SheetView: View \{[^~]*?var body: some View \{\s*NavigationStack|onAppear\s*\{\s*isMoving\b`},
 	{"every sheet is a SheetView, which starts empty", `^apps/.*\.swift$`, `/DoomspeedApp\.swift$`, `\.(sheet|fullScreenCover)\(`},
@@ -115,6 +116,7 @@ func TestTheRulesFindWhatTheyAreFor(t *testing.T) {
 		{"apps/ios/Doomspeed/Assets.xcassets/Marks/a.imageset/a.svg", `<svg><path fill="#FF4126" d="M0 0"/></svg>`},
 		{"apps/ios/Doomspeed/Assets.xcassets/Marks/a.imageset/a.svg", `<svg><path d="M4 4a1.5.5 0 01.5.5"/></svg>`},
 		{"docs/a.md", "see /Us" + "ers/ada/notes.txt"},
+		{"apps/ios/Doomspeed/A.swift", "UIColor { traits in .black }"},
 		{".github/workflows/a.yml", "- uses: actions/checkout@v7\n"},
 		{"README.md", "sk-" + "ant-" + strings.Repeat("a1", 20)},
 	} {

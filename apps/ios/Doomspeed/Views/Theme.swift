@@ -52,7 +52,8 @@ extension Color {
     init(_ color: RGB) { self.init(.sRGB, red: color.red, green: color.green, blue: color.blue) }
 
     init(light: RGB, dark: RGB) {
-        self.init(uiColor: UIColor { traits in
+        // SwiftUI also asks on the thread where it animates. Tied to the main one, this would end the app there.
+        self.init(uiColor: UIColor { @Sendable traits in
             let color = traits.userInterfaceStyle == .dark ? dark : light
             return UIColor(red: color.red, green: color.green, blue: color.blue, alpha: 1)
         })
