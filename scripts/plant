@@ -135,6 +135,8 @@ BUGS = [
      '"approvalsReviewer": "user", ', '', GO),
     ("approvals: a project tells Claude Code what to start", "services/internal/agent/claude.go",
      '"--setting-sources", "user", ', '', GO),
+    ("approvals: always allowing a command stores it where nobody reads it", "services/internal/agent/claude.go",
+     'rule["destination"], where = "session", ', 'where = ', GO),
     ("runs: Claude Code doesn't know what AGENTS.md says", "services/internal/agent/claude.go",
      'isFile(words) && ', 'false && ', GO),
     ("approvals: Codex's question about a tool is refused without asking", "services/internal/agent/codex.go",

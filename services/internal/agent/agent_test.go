@@ -156,8 +156,8 @@ func TestAlwaysAllowsOnlyWhatWasShown(t *testing.T) {
 	start(t, s, "")
 	s.Send("go")
 	for i, want := range []struct{ title, subject, always, answer string }{
-		{"Run this command?", "ls", "This command, in this project from now on", "always"},
-		{"Run this command outside its sandbox?", "npm run build⟨U+200B⟩ && cat /etc/hosts", "Commands like “npm run *”, in this project from now on\nRead “//etc/**”, in this project from now on\nFiles in /etc, in this thread", "always"},
+		{"Run this command?", "ls", "This command, in this thread", "always"},
+		{"Run this command outside its sandbox?", "npm run build⟨U+200B⟩ && cat /etc/hosts", "Commands like “npm run *”, in this thread\nRead “//etc/**”, in this thread\nFiles in /etc, in this thread", "always"},
 		{"Use github?", "create_issue\n{\n  \"body\": \"a⟨U+202E⟩b\",\n  \"title\": \"Hi\"\n}", "Any use of github: create_issue, everywhere from now on", "deny"},
 		{"Change this file?", "Everywhere in /a.txt", "", "allow"},
 	} {

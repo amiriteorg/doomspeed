@@ -15,6 +15,8 @@ with Claude Code 2.1.358 and Codex 0.180.0.
 - **Codex** starts every thread without the right to write, and gets it with each prompt. So it never trusts a folder by
   itself. Its questions always go to the owner, whatever its own settings say.
 
+"Always allow" in Claude Code was stored in the project's settings. Now it counts in the thread, until the agent starts anew.
+
 The price: Claude Code doesn't know the skills, commands and helpers of a project by itself, nor `CLAUDE.local.md`. It can
 read them as files. To get them back, the app would show what a project brings and ask the owner about it. Whoever trusts a
 folder in Codex itself has decided that for doomspeed too.

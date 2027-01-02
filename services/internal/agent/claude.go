@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -238,10 +239,13 @@ func claudeAlways(suggestions J, command string) (always []any, covers string) {
 	var lines []string
 	hasRule := false
 	for _, s := range suggestions.list() {
-		where := map[string]string{
-			"session": "in this thread", "localSettings": "in this project from now on", "projectSettings": "in this project from now on",
-			"userSettings": "everywhere from now on",
-		}[s.at("destination").str()]
+		where := map[string]string{"session": "in this thread", "userSettings": "everywhere from now on"}[s.at("destination").str()]
+		if in := s.at("destination").str(); in == "localSettings" || in == "projectSettings" {
+			// The settings of a project aren't read, so what is stored there would be asked about again in the next thread.
+			rule := maps.Clone(s.v.(map[string]any))
+			rule["destination"], where = "session", "in this thread"
+			s = J{rule}
+		}
 		var what []string
 		switch s.at("type").str() {
 		case "addRules":
