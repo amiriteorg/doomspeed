@@ -194,6 +194,7 @@ private struct TopBar: View {
             }
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 5)
         .frame(minHeight: 44)
         .contentShape(.capsule)
     }
