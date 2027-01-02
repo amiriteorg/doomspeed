@@ -3,6 +3,7 @@
 package coordinator
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -513,7 +514,7 @@ func (c *Coordinator) sessionsOf(name string) []*session {
 	return out
 }
 
-func (c *Coordinator) connect(h wire.Hello) (*worker, int, error) {
+func (c *Coordinator) connect(ctx context.Context, h wire.Hello) (*worker, int, error) {
 	if h.Version != wire.Version {
 		return nil, 0, refuse(http.StatusUpgradeRequired, fmt.Sprintf("This coordinator speaks version %d of the protocol and the worker %d.", wire.Version, h.Version))
 	}
@@ -521,7 +522,20 @@ func (c *Coordinator) connect(h wire.Hello) (*worker, int, error) {
 		return nil, 0, refuse(http.StatusBadRequest, "A worker needs a name.")
 	}
 	w := c.known(h.Name)
-	connection, err := w.connect(h, &c.command)
+	// Two that take each other's place again and again would end every run. So whoever is there stays, unless its line is
+	// dead and nobody noticed, as after a power cut. It is asked, and has a while to say anything at all.
+	asked := w.doubt(h.Boot)
+	if !asked.IsZero() {
+		// No folder has this name, so the answer is short. It also counts if nobody waits for it anymore.
+		go func() { _ = c.ask(h.Name, wire.Command{Do: "folders", Path: "\x00"}, &wire.Folders{}) }()
+		for late := asked.Add(c.config.Heartbeat / 3); !w.isSettled(h.Boot, asked) && ctx.Err() == nil && time.Now().Before(late); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, 0, refuse(http.StatusRequestTimeout, "The worker is gone.")
+	}
+	connection, err := w.connect(h, asked, &c.command)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -568,7 +582,7 @@ func (c *Coordinator) accept(b wire.Batch) error {
 		w.mu.Unlock()
 		return refuse(http.StatusConflict, "Connect first.")
 	}
-	w.heard = time.Now()
+	w.hears(&c.command)
 	w.seen(b.Seen)
 	w.mu.Unlock()
 
@@ -654,9 +668,14 @@ func (c *Coordinator) ask(name string, command wire.Command, into any) error {
 	c.replies[command.Reply] = answer
 	c.mu.Unlock()
 	defer func() { c.mu.Lock(); delete(c.replies, command.Reply); c.mu.Unlock() }()
-	w.ask(command, &c.command)
+	boot := w.ask(command, &c.command)
 	select {
 	case data := <-answer:
+		w.mu.Lock()
+		if w.boot == boot {
+			w.hears(&c.command)
+		}
+		w.mu.Unlock()
 		return json.Unmarshal(data, into)
 	case <-time.After(30 * time.Second):
 		return refuse(http.StatusGatewayTimeout, "The worker didn’t answer.")

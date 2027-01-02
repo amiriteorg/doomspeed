@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +26,8 @@ type worker struct {
 	hello  wire.Hello
 	online bool
 	heard  time.Time
+	// asked is when somebody else wanted this name. Until the worker is heard after that, its line may be dead.
+	asked time.Time
 	// connection counts connections. Only the newest one gets commands.
 	connection int
 	// boot is the process on the worker that the sent commands were for.
@@ -33,7 +38,7 @@ type worker struct {
 
 type outgoing struct {
 	Command wire.Command `json:"command"`
-	// Sent says that the worker may have it already.
+	// Sent says that the worker may have it already. Nothing goes out before the disk says so too.
 	Sent bool `json:"sent,omitempty"`
 	// held keeps it here, and what follows it, until the journal says what it is for.
 	held bool
@@ -84,12 +89,56 @@ func (w *worker) signal() {
 	}
 }
 
-// ask sends a command that is only good for as long as this process lives.
-func (w *worker) ask(c wire.Command, number *atomic.Uint64) {
+// ask sends a command that is only good for as long as this process lives, and says which process of the worker gets it.
+func (w *worker) ask(c wire.Command, number *atomic.Uint64) (boot string) {
 	w.mu.Lock()
 	c.ID = number.Add(1) // in here, because the worker leaves out whatever is lower than the last one
 	w.outbox = append(w.outbox, &outgoing{Command: c, Sent: true})
+	boot = w.boot
 	w.mu.Unlock()
+	w.signal()
+	return boot
+}
+
+// doubt says since when another process that is connected under this name has to be heard. Until then only questions go
+// out. The time is zero if there is none.
+func (w *worker) doubt(boot string) (asked time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.online && w.boot != boot {
+		asked = time.Now()
+		w.asked = asked
+	}
+	return asked
+}
+
+// isSettled says whether the process that somebody doubted was heard since, or is gone.
+func (w *worker) isSettled(boot string, since time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.online || w.boot == boot || w.heard.After(since)
+}
+
+// hears notes that the worker is there, and sends what waited for that. w.mu is held.
+func (w *worker) hears(number *atomic.Uint64) {
+	wasInDoubt := w.asked.After(w.heard)
+	w.heard = time.Now()
+	if !wasInDoubt || !w.online || !slices.ContainsFunc(w.outbox, func(o *outgoing) bool { return !o.Sent }) {
+		return
+	}
+	waiting := slices.DeleteFunc(slices.Clone(w.outbox), func(o *outgoing) bool { return o.Sent })
+	// The questions went ahead, and the worker leaves out whatever is lower than the last one it got.
+	w.outbox = append(slices.DeleteFunc(w.outbox, func(o *outgoing) bool { return !o.Sent }), waiting...)
+	for _, o := range waiting {
+		o.Command.ID, o.Sent = number.Add(1), true
+	}
+	if err := w.keep(); err != nil {
+		slog.Error("outbox", "worker", w.name, "error", err)
+		for _, o := range waiting {
+			o.Sent = false
+		}
+		w.online = false // it connects again, and that tries this again
+	}
 	w.signal()
 }
 
@@ -98,7 +147,7 @@ func (w *worker) hold(c wire.Command, number *atomic.Uint64) (*outgoing, error) 
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	c.ID = number.Add(1)
-	o := &outgoing{Command: c, Sent: w.online, held: true}
+	o := &outgoing{Command: c, Sent: w.online && !w.asked.After(w.heard), held: true}
 	w.outbox = append(w.outbox, o)
 	if err := w.keep(); err != nil {
 		w.outbox = w.outbox[:len(w.outbox)-1]
@@ -164,10 +213,14 @@ func (w *worker) seen(id uint64) {
 	w.outbox = slices.DeleteFunc(w.outbox, func(o *outgoing) bool { return o.Sent && o.Command.ID <= id })
 }
 
-// connect starts a new connection and returns its number.
-func (w *worker) connect(h wire.Hello, number *atomic.Uint64) (int, error) {
+// connect starts a new connection and returns its number. Another process under this name keeps it if it was heard since a
+// time.
+func (w *worker) connect(h wire.Hello, since time.Time, number *atomic.Uint64) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.online && w.boot != h.Boot && w.heard.After(since) {
+		return 0, refuse(http.StatusConflict, fmt.Sprintf("Another worker is called %q and is connected. Give this one a name of its own with DOOMSPEED_NAME.", w.name))
+	}
 	outbox, boot := slices.Clone(w.outbox), w.boot
 	if w.boot == h.Boot {
 		w.seen(h.Seen)
@@ -223,6 +276,9 @@ func (w *worker) next(connection int, after uint64) ([]wire.Command, bool) {
 	}
 	var out []wire.Command
 	for _, o := range w.outbox {
+		if !o.Sent {
+			continue // until the worker is heard, and then it has a higher number
+		}
 		if o.held {
 			break // what follows has to wait too, because the worker takes them in order
 		}

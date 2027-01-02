@@ -51,9 +51,11 @@ or `failed`. If a worker restarts during a run, the run fails and says that its 
 
 `Authorization: Bearer <worker token>`. Workers connect to the coordinator, so they need no open port.
 
-`POST /v1/worker/connect` with a `Hello` answers with a stream of `Command`s. `POST /v1/worker/events` sends events in
-batches. Their numbers grow for as long as the worker's process lives (`boot`), and the next batch waits until the last
-one is confirmed. A batch that arrives twice is written once.
+`POST /v1/worker/connect` with a `Hello` answers with a stream of `Command`s. 409 means that another process has this name:
+whoever has it keeps it for as long as it is heard, and is asked whether it is there when a second one comes.
+
+`POST /v1/worker/events` sends events in batches. Their numbers grow for as long as the worker's process lives (`boot`),
+and the next batch waits until the last one is confirmed. A batch that arrives twice is written once.
 
 ### Tools
 

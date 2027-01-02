@@ -537,6 +537,30 @@ func TestTheWorkerRestartsDuringARun(t *testing.T) {
 	want(t, "agent's session", text(h.read("session-1", end.Seq, ended(1))), "resumed s-"+filepath.Base(root))
 }
 
+// Two computers were given the same name. The one that works goes on, and the other one waits until the name is free.
+func TestTwoWorkersWithOneName(t *testing.T) {
+	h := newHost(t)
+	first, second := t.TempDir(), t.TempDir()
+	stop := h.work(first, 0)
+	h.open("session-1")
+	h.run("session-1", "run-0001", "wait")
+	h.read("session-1", 0, has(wire.Text))
+	h.work(second, 0)
+	root := func() (root string) {
+		var fleet struct{ Workers []wire.Worker }
+		h.must("GET", "/v1/fleet", nil, &fleet)
+		return filepath.Base(fleet.Workers[0].Root)
+	}
+	for range 20 { // it tries again after 0.2, 0.6 and 1.4 seconds
+		want(t, "whose name it is", root(), filepath.Base(first))
+		time.Sleep(100 * time.Millisecond)
+	}
+	h.must("POST", "/v1/sessions/session-1/cancel", nil, nil)
+	want(t, "end", last(h.read("session-1", 0, ended(1))).Kind, wire.Stopped)
+	stop()
+	eventually(t, "the second one has its turn", func() bool { return root() == filepath.Base(second) })
+}
+
 // The worker got the prompt and died before it could say so. Whether the agent began is unknown, so it isn't sent again.
 func TestAPromptIsNotSentToTwoWorkers(t *testing.T) {
 	h := newHost(t)
