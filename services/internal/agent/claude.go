@@ -61,9 +61,6 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 	}
 	launch := c.launch
 	launch.Env = append(slices.Clip(launch.Env), "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1")
-	if words := filepath.Join(c.launch.Dir, "AGENTS.md"); isFile(words) && !isFile(filepath.Join(c.launch.Dir, "CLAUDE.md")) && !isFile(filepath.Join(c.launch.Dir, ".claude", "CLAUDE.md")) {
-		args = append(args, "--append-system-prompt-file", words) // it isn't read from a second folder
-	}
 	if c.model != "" {
 		args = append(args, "--model", c.model)
 	}
@@ -89,16 +86,50 @@ func (c *claude) Start(resume string) (wire.Info, error) {
 		return wire.Info{}, err
 	}
 	c.p = p
-	p.send(object{"type": "control_request", "request_id": "start", "request": object{"subtype": "initialize"}})
+	p.send(object{"type": "control_request", "request_id": "start", "request": object{"subtype": "initialize", "appendSystemPrompt": claudeWords(c.launch.Dir)}})
 	err = <-ready
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.info, err
 }
 
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+// claudeWords is what a project says that Claude Code doesn't read from a second folder: what is in the folders above, and
+// AGENTS.md where there is no CLAUDE.md. The rest it has to look up.
+func claudeWords(dir string) string {
+	home, _ := os.UserHomeDir()
+	words := ""
+	for folder := dir; folder != home && folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
+		own := says(filepath.Join(folder, "CLAUDE.md")) + says(filepath.Join(folder, ".claude", "CLAUDE.md"))
+		switch {
+		case own == "", folder != dir && strings.Contains(own, "@AGENTS.md"):
+			own += says(filepath.Join(folder, "AGENTS.md"))
+		case folder == dir:
+			own = ""
+		}
+		words = own + words
+	}
+	words += "Before you work in a folder below this one, read the CLAUDE.md or AGENTS.md in it, if there is one."
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills")); err == nil {
+		words += " This project's skills are in .claude/skills: read the SKILL.md of one that fits."
+	}
+	return words
+}
+
+// says is what stands in a file. A project can make it a link to somebody's keys, so a link only counts when it leads to
+// another file of this kind. Something huge isn't meant to be read, and would take the worker's memory.
+func says(path string) string {
+	real, err := filepath.EvalSymlinks(path)
+	if name := filepath.Base(real); err != nil || name != "CLAUDE.md" && name != "AGENTS.md" {
+		return ""
+	}
+	if info, err := os.Stat(real); err != nil || !info.Mode().IsRegular() || info.Size() > 256<<10 {
+		return ""
+	}
+	text, err := os.ReadFile(real)
+	if err != nil || len(text) == 0 {
+		return ""
+	}
+	return path + " says:\n\n" + string(text) + "\n\n"
 }
 
 func (c *claude) settle(err error) {

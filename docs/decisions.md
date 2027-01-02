@@ -11,15 +11,20 @@ when a program starts it. Codex trusts a folder for good as soon as a thread sta
 project that somebody else wrote could run what it wanted on the worker, with "Asks first" on and without a question. Tried
 with Claude Code 2.1.358 and Codex 0.180.0.
 
-- **Claude Code** only gets the owner's own settings. It still reads `CLAUDE.md`, the rules next to it and `AGENTS.md`.
+- **Claude Code** only gets the owner's own settings. It still reads `CLAUDE.md` and the rules next to it. Those of the
+  folders above, and `AGENTS.md`, come with the first message.
 - **Codex** starts every thread without the right to write, and gets it with each prompt. So it never trusts a folder by
   itself. Its questions always go to the owner, whatever its own settings say.
 
 "Always allow" in Claude Code was stored in the project's settings. Now it counts in the thread, until the agent starts anew.
 
-The price: Claude Code doesn't know the skills, commands and helpers of a project by itself, nor `CLAUDE.local.md`. It can
-read them as files. To get them back, the app would show what a project brings and ask the owner about it. Whoever trusts a
-folder in Codex itself has decided that for doomspeed too.
+The price: Claude Code doesn't know the skills, commands and helpers of a project by itself, nor what the folders below
+say. It is told where skills are, and to look for instructions before it works in a folder. To get the rest back, the app
+would show what a project brings and ask the owner about it.
+
+A folder that Codex trusts already stays trusted, because telling it otherwise also takes `AGENTS.md` away. The version
+before this one made Codex trust folders. On a worker that ran it, look for `trust_level` in `~/.codex/config.toml`, and
+take out what nobody decided. The only one there is had none.
 
 Agents that speak ACP have settings of their own, and those weren't tried.
 

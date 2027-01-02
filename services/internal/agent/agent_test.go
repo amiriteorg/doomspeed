@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -448,31 +449,66 @@ func TestCodexFollowsNoSettingsOfAProject(t *testing.T) {
 	}
 }
 
-// Claude Code trusts every project when a program starts it. So it gets what a project says, and not what it sets.
+// Claude Code trusts every project when a program starts it. So it gets what a project says, and not what it sets. What it
+// doesn't read itself that way comes with the first message.
 func TestClaudeFollowsNoSettingsOfAProject(t *testing.T) {
+	const below, skills = "Before you work in a folder below this one, read the CLAUDE.md or AGENTS.md in it", "skills are in .claude/skills"
 	for _, c := range []struct {
-		files string
-		extra bool // AGENTS.md comes as a file of its own
-	}{{"", false}, {"AGENTS.md", true}, {"CLAUDE.md", false}, {"AGENTS.md CLAUDE.md", false}, {"AGENTS.md .claude/CLAUDE.md", false}, {"AGENTS.md/folder", false}} {
-		dir := t.TempDir()
-		for _, name := range strings.Fields(c.files) {
-			path := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
+		name, folder string
+		files        map[string]string
+		handed, not  []string // what comes with the first message, in this order, and what doesn't
+	}{
+		{"nothing", ".", map[string]string{}, []string{below}, []string{skills, "says:"}},
+		{"AGENTS.md", ".", map[string]string{"AGENTS.md": "ONE"}, []string{"/AGENTS.md says:\n\nONE", below}, nil},
+		{"CLAUDE.md", ".", map[string]string{"CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}},
+		{"inner CLAUDE.md", ".", map[string]string{".claude/CLAUDE.md": "ONE", "AGENTS.md": "TWO"}, []string{below}, []string{"ONE", "TWO"}},
+		{"the folders above", "a/b", map[string]string{"CLAUDE.md": "ONE", ".claude/CLAUDE.md": "TWO", "AGENTS.md": "NOT THIS", "a/AGENTS.md": "THREE", "a/b/AGENTS.md": "FOUR", "a/b/c/AGENTS.md": "NOT THIS"},
+			[]string{"/CLAUDE.md says:\n\nONE", "/.claude/CLAUDE.md says:\n\nTWO", "/a/AGENTS.md says:\n\nTHREE", "/a/b/AGENTS.md says:\n\nFOUR"}, []string{"NOT THIS"}},
+		{"one that names the other", "a", map[string]string{"CLAUDE.md": "@AGENTS.md", "AGENTS.md": "ONE"}, []string{"@AGENTS.md", "/AGENTS.md says:\n\nONE"}, nil},
+		{"skills", ".", map[string]string{".claude/skills/x/SKILL.md": "ONE"}, []string{skills}, []string{"ONE"}},
+		{"too much", ".", map[string]string{"AGENTS.md": strings.Repeat("x", 300<<10)}, []string{below}, []string{"xxx"}},
+		{"a link to the same", "a", map[string]string{"AGENTS.md": "ONE", "a/CLAUDE.md": "-> ../AGENTS.md", "CLAUDE.md": "-> AGENTS.md"}, []string{"/CLAUDE.md says:\n\nONE", below}, nil},
+		{"a link to something else", ".", map[string]string{"AGENTS.md": "-> secrets", "secrets": "ONE"}, []string{below}, []string{"ONE"}},
+		{"not a file", ".", map[string]string{"AGENTS.md/x": "ONE"}, []string{below}, []string{"ONE"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, c.folder)
+			c.files[c.folder+"/.keep"] = ""
+			for name, text := range c.files {
+				path := filepath.Join(root, name)
+				write := func() error { return os.WriteFile(path, []byte(text), 0o600) }
+				if to, isLink := strings.CutPrefix(text, "-> "); isLink {
+					write = func() error { return os.Symlink(to, path) }
+				}
+				if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), write()); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := os.WriteFile(path, []byte("words"), 0o600); err != nil {
-				t.Fatal(err)
+			out := t.TempDir()
+			s := &claude{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `cd "$0"; printf '%s ' "$@" >args; printf '%s' "$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" >variable
+				read -r line; printf '%s' "$line" >first
+				echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, out}, Dir: dir}, access: wire.AccessFull, emit: (&log{t: t}).emit}
+			start(t, s, "")
+			read := func(name string) string { data, _ := os.ReadFile(filepath.Join(out, name)); return string(data) }
+			if !strings.Contains(read("args"), "--setting-sources user --add-dir "+dir+" ") || read("variable") != "1" {
+				t.Errorf("%s, %s", read("args"), read("variable"))
 			}
-		}
-		s := &claude{launch: Launch{Path: "/bin/sh", Args: []string{"-c", `printf '%s ' "$@" >args; printf '%s' "$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" >variable
-			echo '{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{}}}'; cat`, "sh"}, Dir: dir}, access: wire.AccessFull, emit: (&log{t: t}).emit}
-		start(t, s, "")
-		args, _ := os.ReadFile(filepath.Join(dir, "args"))
-		variable, _ := os.ReadFile(filepath.Join(dir, "variable"))
-		if !strings.Contains(string(args), "--setting-sources user --add-dir "+dir+" ") || string(variable) != "1" {
-			t.Errorf("%q: %s, %s", c.files, args, variable)
-		}
-		equal(t, "AGENTS.md of "+c.files, strings.Contains(string(args), "--append-system-prompt-file "+filepath.Join(dir, "AGENTS.md")+" "), c.extra)
+			handed := js(t, read("first")).at("request", "appendSystemPrompt").str()
+			at := 0
+			for _, words := range c.handed {
+				n := strings.Index(handed[at:], words)
+				if n < 0 {
+					t.Fatalf("no %q where it should be in %q", words, handed)
+				}
+				at += n + len(words)
+			}
+			for _, words := range c.not {
+				if strings.Contains(handed, words) {
+					t.Errorf("%q is in %q", words, handed)
+				}
+			}
+		})
 	}
 }
 
