@@ -170,3 +170,22 @@ func TestEverybodyHasTheirMark(t *testing.T) {
 		t.Errorf("only %d agents, providers and connectors were found", seen)
 	}
 }
+
+// The image takes its Go from one file and everybody else from another. With an old one, holes that are closed stay open.
+func TestOneGoForAll(t *testing.T) {
+	var versions []string
+	for path, version := range map[string]string{"services/go.mod": `(?m)^toolchain go([\d.]+)$`, "deploy/Dockerfile": `(?m)^FROM golang:([\d.]+)-`} {
+		text, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := regexp.MustCompile(version).FindStringSubmatch(string(text))
+		if found == nil {
+			t.Fatalf("%s doesn't say which Go it takes", path)
+		}
+		versions = append(versions, found[1])
+	}
+	if versions[0] != versions[1] {
+		t.Errorf("services/go.mod and deploy/Dockerfile take two versions of Go: %v", versions)
+	}
+}

@@ -224,6 +224,7 @@ BUGS = [
      "$0.address.host() == host }", "$0.title == title }", SWIFT),
     ("marks: a provider is added without one", "packages/DoomCore/Sources/DoomCore/Models/Provider.swift",
      'Provider(id: "groq"', 'Provider(id: "another"', RULES),
+    ("rules: the image is built with an old Go", "deploy/Dockerfile", "golang:1.27.5-", "golang:1.27.3-", RULES),
     ("rules: a key in the repository", "README.md", "\n# doomspeed\n", "\n# sk-ant-" + "a1B2c3D4" * 5 + "\n# ", RULES),
 ]
 
