@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -49,7 +50,7 @@ func newHost(t *testing.T, threads ...string) *host {
 
 func (h *host) attach() {
 	var err error
-	h.worker, h.connection, err = h.connect(h.hello)
+	h.worker, h.connection, err = h.connect(context.Background(), h.hello)
 	h.must(err)
 }
 
@@ -295,7 +296,7 @@ func TestAFailedConnectionLosesNothing(t *testing.T) {
 	h.must(err)
 	dir := filepath.Dir(h.worker.path)
 	h.must(os.Rename(dir, dir+"-away"))
-	if _, _, err := h.connect(h.hello); err == nil {
+	if _, _, err := h.connect(context.Background(), h.hello); err == nil {
 		t.Fatal("it connected without writing down what goes out")
 	}
 	h.must(os.Rename(dir+"-away", dir))
@@ -402,6 +403,216 @@ func TestASilentWorkerIsOffline(t *testing.T) {
 	if _, err = io.ReadAll(reply.Body); err != nil || h.worker.isOnline() {
 		t.Fatalf("online: %v (%v)", h.worker.isOnline(), err)
 	}
+}
+
+// Two computers want the place of one that lost its power. The one that gets it mustn't lose it to the other right away.
+func TestOneWorkerTakesASilentOnesPlace(t *testing.T) {
+	h := newHost(t)
+	h.config.Heartbeat = 300 * time.Millisecond
+	took := make(chan error)
+	for _, boot := range []string{"second", "third"} {
+		hello := h.hello
+		hello.Boot = boot
+		go func() { _, _, err := h.connect(context.Background(), hello); took <- err }()
+	}
+	if one, other := <-took, <-took; (one == nil) == (other == nil) {
+		t.Fatalf("both or neither: %v, %v", one, other)
+	}
+	if h.worker.boot == h.hello.Boot || !h.worker.isOnline() {
+		t.Fatalf("%q has the name, online: %v", h.worker.boot, h.worker.isOnline())
+	}
+}
+
+// another is a second process that wants the name of the first, and asked is the question that the first one gets then.
+func (h *host) another(ctx context.Context, boot string) <-chan error {
+	hello := h.hello
+	hello.Boot, hello.Busy, hello.Seen = boot, nil, 0
+	done := make(chan error, 1)
+	go func() { _, _, err := h.connect(ctx, hello); done <- err }()
+	return done
+}
+
+func (h *host) asked() wire.Command {
+	h.t.Helper()
+	for range 1000 {
+		commands, _ := h.worker.next(h.connection, h.hello.Seen)
+		for _, c := range commands {
+			if c.Do == "folders" {
+				h.hello.Seen = c.ID
+				return c
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	h.t.Fatal("nobody asked")
+	return wire.Command{}
+}
+
+func TestAnybodyWhoIsHeardKeepsTheName(t *testing.T) {
+	h := newHost(t, "thread-1")
+	h.config.Heartbeat = time.Second
+	h.begin()
+	second := h.another(context.Background(), "second")
+	h.asked() // and the answer is lost
+	third := h.another(context.Background(), "third")
+	for n := uint64(1); second != nil || third != nil; n++ {
+		h.must(h.say(n, wire.Event{Kind: wire.Text, Text: "working"}))
+		var err error
+		select {
+		case err = <-second:
+			second = nil
+		case err = <-third:
+			third = nil
+		case <-time.After(10 * time.Millisecond):
+			continue
+		}
+		if p, _ := err.(*problem); p == nil || p.status != http.StatusConflict {
+			t.Fatalf("somebody else got the name: %v", err)
+		}
+	}
+	if h.state().Run == "" {
+		t.Fatal("the run is over")
+	}
+}
+
+func TestARestartedWorkerDoesNotWait(t *testing.T) {
+	h := newHost(t)
+	began, done := time.Now(), h.another(context.Background(), "again")
+	h.asked()
+	h.detach()
+	h.must(<-done)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("it took %v", took)
+	}
+}
+
+// Nobody may get a prompt who isn't there any more, or the one who is there never does.
+func TestWhoIsGoneGetsNoName(t *testing.T) {
+	h := newHost(t, "thread-1")
+	ctx, leave := context.WithCancel(context.Background())
+	done := h.another(ctx, "gone")
+	h.asked()
+	leave()
+	h.detach()
+	_, err := h.run("thread-1", order{ID: "run-00001", Prompt: "go"})
+	h.must(err)
+	if <-done == nil {
+		t.Fatal("it got the name")
+	}
+	h.attach()
+	h.expect("run thread-1 run-00001go")
+}
+
+// While nobody knows whether the worker is there, a prompt waits for whoever it turns out to be.
+func TestAPromptWaitsUntilTheNameIsSettled(t *testing.T) {
+	for _, isThere := range []bool{true, false} {
+		h := newHost(t, "thread-1")
+		h.config.Heartbeat = time.Second
+		second := h.another(context.Background(), "second")
+		h.asked()
+		_, err := h.run("thread-1", order{ID: "run-00001", Prompt: "go"})
+		h.must(err)
+		if early, _ := h.worker.next(h.connection, h.hello.Seen); len(early) > 0 {
+			t.Fatalf("%q went out before anybody knew to whom", early[0].Do)
+		}
+		if isThere {
+			h.must(h.accept(wire.Batch{Name: h.hello.Name, Boot: h.hello.Boot, Seen: h.hello.Seen}))
+		}
+		if err := <-second; (err != nil) != isThere {
+			t.Fatalf("the first one is there: %v, and the second one got: %v", isThere, err)
+		}
+		if !isThere {
+			h.hello.Boot, h.hello.Seen, h.connection = "second", 0, h.worker.connection
+		}
+		h.expect("run thread-1 run-00001go")
+		if h.state().Run == "" {
+			t.Fatal("the run is over")
+		}
+	}
+}
+
+// Two want the same name, and the first of them leaves. That mustn't send the prompt down a line that may be dead, and a
+// worker that is there gets it after the questions that went ahead.
+func TestAPromptWaitsForEverybodyWhoAsks(t *testing.T) {
+	for _, isThere := range []bool{true, false} {
+		h := newHost(t, "thread-1")
+		h.config.Heartbeat = time.Second
+		ctx, leave := context.WithCancel(context.Background())
+		first := h.another(ctx, "first")
+		h.asked()
+		_, err := h.run("thread-1", order{ID: "run-00001", Prompt: "go"})
+		h.must(err)
+		second := h.another(context.Background(), "second")
+		h.asked()
+		leave()
+		<-first
+		if isThere {
+			h.must(h.accept(wire.Batch{Name: h.hello.Name, Boot: h.hello.Boot, Seen: h.hello.Seen}))
+		}
+		if err := <-second; (err != nil) != isThere {
+			t.Fatalf("the worker is there: %v, and the second one got: %v", isThere, err)
+		}
+		if !isThere {
+			h.hello.Boot, h.hello.Seen, h.connection = "second", 0, h.worker.connection
+		}
+		h.expect("run thread-1 run-00001go")
+	}
+}
+
+// What nobody was told can still be taken back.
+func TestAPromptThatWaitsCanBeStopped(t *testing.T) {
+	h := newHost(t, "thread-1")
+	h.config.Heartbeat = time.Second
+	second := h.another(context.Background(), "second")
+	h.asked()
+	_, err := h.run("thread-1", order{ID: "run-00001", Prompt: "go"})
+	h.must(err)
+	h.must(h.cancel("thread-1"))
+	h.must(h.accept(wire.Batch{Name: h.hello.Name, Boot: h.hello.Boot, Seen: h.hello.Seen}))
+	<-second
+	h.expect()
+	if run := h.state().Run; run != "" {
+		t.Fatalf("%s still counts as running", run)
+	}
+}
+
+// The worker answers the question of one who has left. The other one who asks may not take the name then.
+func TestALateAnswerCounts(t *testing.T) {
+	h := newHost(t, "thread-1")
+	h.config.Heartbeat = time.Second
+	ctx, leave := context.WithCancel(context.Background())
+	first := h.another(ctx, "first")
+	question := h.asked()
+	second := h.another(context.Background(), "second")
+	h.asked() // and this answer is lost
+	leave()
+	<-first
+	r := httptest.NewRequest("POST", "/v1/worker/replies/"+question.Reply, strings.NewReader("{}"))
+	r.Header.Set("Authorization", "Bearer "+h.config.WorkerToken)
+	h.Handler().ServeHTTP(httptest.NewRecorder(), r)
+	if <-second == nil {
+		t.Fatal("the second one got the name")
+	}
+}
+
+// What waits wasn't sent, and the disk knows that too.
+func TestAPromptThatWaitsSurvivesARestart(t *testing.T) {
+	h := newHost(t, "thread-1")
+	ctx, leave := context.WithCancel(context.Background())
+	second := h.another(ctx, "second")
+	h.asked()
+	_, err := h.run("thread-1", order{ID: "run-00001", Prompt: "go"})
+	h.must(err)
+	h.worker.mu.Lock() // nothing goes out anymore, as if the power went
+	c, err := New(h.config)
+	h.must(err)
+	h.worker.mu.Unlock()
+	leave()
+	<-second
+	h.Coordinator = c
+	h.hello.Boot, h.hello.Seen = "second", 0
+	h.attach()
+	h.expect("run thread-1 run-00001go")
 }
 
 func TestToolsHaveAVersion(t *testing.T) {

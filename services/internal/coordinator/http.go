@@ -417,7 +417,7 @@ func (c *Coordinator) commands(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	wk, connection, err := c.connect(hello)
+	wk, connection, err := c.connect(r.Context(), hello)
 	if err != nil {
 		fail(w, err)
 		return
